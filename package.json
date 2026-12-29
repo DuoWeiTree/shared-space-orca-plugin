@@ -1,0 +1,16 @@
+{
+  "name": "shared-space-orca-plugin",
+  "private": true,
+  "license": "MIT",
+  "type": "module",
+  "description": "只放开发用的类型定义；插件运行时没有第三方依赖。",
+  "scripts": {
+    "types": "orca-ide plugin types .",
+    "typecheck": "tsc -p .",
+    "test": "bash dev/test.sh"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "typescript": "^5.9.3"
+  }
+}
