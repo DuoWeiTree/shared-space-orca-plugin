@@ -1,23 +1,23 @@
 // 5 GB 以上的文件真的改一次名：一次复制不了，要分段。
-// 要 13 GB 空闲，平时不跑：SS_BIG_DIR=某个空间够的目录 时才跑，用完即删。
+// 平时不跑：SS_BIG_DIR=某个空间够的文件夹 时才跑，要 13 GB 空闲，不够就跳过并说明；怎么结束都会删。
 import assert from 'node:assert/strict'
 import { createHash, randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { test } from 'node:test'
+import { bigDir, bigSkip } from '../dev/big.ts'
 import { call, makeBucket, rustfsMissing, startRustfs, uploadsLeft } from '../dev/rustfs.ts'
 import type { Log } from '../src/worker/log.ts'
 import { createManager } from '../src/worker/manage/manager.ts'
 import { createS3 } from '../src/worker/s3/client.ts'
 
 const root = process.env.SS_BIG_DIR
-const room = root ? fs.statfsSync(root) : null
-const skip = !root ? '没有给 SS_BIG_DIR' : room!.bavail * room!.bsize < 13 * 2 ** 30 ? '磁盘空闲不到 13 GB' : await rustfsMissing()
+const skip = bigSkip(root, 13) || await rustfsMissing()
 const PART = 128 * 1024 * 1024
 const PARTS = 41 // 5.1 GB，再加一小段零头
 
 test('5 GB 以上的文件改名：内容和类型不变，不留分段，旧的没了', { skip, timeout: 280_000 }, async () => {
-  const dir = fs.mkdtempSync(path.join(root!, 'ss-big-'))
+  const dir = bigDir(root!)
   fs.mkdirSync(path.join(dir, 'data'))
   const store = await startRustfs(path.join(dir, 'data'))
   const events: string[] = []

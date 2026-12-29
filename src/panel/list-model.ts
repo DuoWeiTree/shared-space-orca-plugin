@@ -1,5 +1,5 @@
 // 列表怎么排、怎么筛、画哪几行。只有计算，不碰页面。
-import type { FileEntry, Named, SortBy, SortDir } from '../protocol.ts'
+import type { FileEntry, Named, SortBy, SortDir, TransferView } from '../protocol.ts'
 
 export type Row = { name: string; folder: boolean; size: number; mtime: number }
 export type Query = { sortBy: SortBy; sortDir: SortDir; filter: string }
@@ -73,4 +73,10 @@ export function splitItems<T>(items: T[], limit = 48 * 1024): T[][] {
     size += n
   }
   return out
+}
+
+/** 上传到了东西，正在看的文件夹（完整前缀）里会多出哪个文件夹。没有，或说不准，就是 null。 */
+export function newFolder(here: string, t: Pick<TransferView, 'remote' | 'kind' | 'name'>): string | null {
+  if (t.remote === here) return t.kind === 'folder' ? t.name : null
+  return t.remote.startsWith(here) ? t.remote.slice(here.length).split('/')[0]! : null
 }

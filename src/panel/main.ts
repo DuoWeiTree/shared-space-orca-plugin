@@ -6,7 +6,7 @@ import { failText, manageFailText } from './copy.ts'
 import { handOver, look } from './drop.ts'
 import { childPath, copyPathOf, count, crumbsOf, kindOf, parentPath, shownName } from './format.ts'
 import { ICONS } from './icons.ts'
-import { buildView, needsAll, pickKey, splitItems, topOf, windowOf, type Row, type Rows } from './list-model.ts'
+import { buildView, needsAll, newFolder, pickKey, splitItems, topOf, windowOf, type Row, type Rows } from './list-model.ts'
 import { createRequests } from './rpc.ts'
 import { connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, stateCard, type FormView } from './view-conn.ts'
 import { changingText, manageHtml, subject } from './view-manage.ts'
@@ -274,19 +274,31 @@ function renderRows(again = true): void {
 }
 const topOfRow = (i: number) => topOf(shape(), i)
 
-/** 重新排好要显示的行。文件夹会插在文件前面，这时跟着挪滚动位置，正在看的行不跳。 */
+/** 重新排好要显示的行。上面多出文件夹时跟着挪滚动位置，正在用的那一行不跳，没有就让最上面那行不跳；键盘停在哪一行也不变。 */
 function rebuild(): void {
-  const before = rows.filter((r) => r.folder).length
-  const inFiles = before < rows.length && wrap.scrollTop > topOfRow(before)
+  const g = shape()
+  const before = g.folders
+  const at = rows[focused]
+  const busy = g.extra?.row ?? rows.findIndex((r) => pickKey(r) === editKey()) // 在改名，或在问要不要删
+  const seen = (i: number) => i >= 0 && topOf(g, i + 1) > wrap.scrollTop && topOf(g, i) < wrap.scrollTop + wrap.clientHeight
+  // 停在最上面又没在忙，就不挪，新来的直接看得到。
+  const held = seen(busy) ? busy : wrap.scrollTop === 0 ? -1 : seen(focused) ? focused : rows.findIndex((_, i) => seen(i))
+  const keep = rows[held]
   rows = incomplete() ? [] : buildView({ ...ui, folders: dir.folders, files: dir.files, multiPage: dir.pages > 1 || dir.next !== null })
   if (!incomplete()) {
     const there = new Set(rows.map(pickKey))
     for (const key of picked.keys()) if (!there.has(key)) picked.delete(key)
     if (edit?.item && !there.has(pickKey(edit.item))) edit = null
   }
-  const added = rows.filter((r) => r.folder).length - before
-  if (inFiles && added > 0 && rows.length > 0) {
-    if (focused >= before) focused += added
+  const placeOf = (r: Row) => rows.findIndex((x) => pickKey(x) === pickKey(r))
+  if (at) {
+    const i = placeOf(at)
+    if (i >= 0) focused = i
+  }
+  if (!keep) return
+  // 文件会因为改了大小、时间而换位置，不能跟着它走，只看前面多了几个文件夹。
+  const added = keep.folder ? placeOf(keep) - held : shape().folders - before
+  if (added > 0 && rows.length > 0) {
     render()
     wrap.scrollTop += added * (height.folder + GAP)
   }
@@ -332,10 +344,13 @@ async function ask(path: string, rev: number, token: string | null): Promise<Lis
   }
 }
 
+/** 正在读的时候传进来的文件夹。读到的内容可能还没有它们，读完要补上。 */
+let late: string[] = []
 /** keep：先留着现在的内容，新的到了再换。 */
 async function load(path: string, keep = false): Promise<boolean> {
   if (!state) return false
   const id = ++loadId
+  late = []
   const { rev } = state
   if (!(keep && dir.path === path && dir.rev === rev && dir.pages > 0)) {
     dir = newDir(path, rev)
@@ -359,6 +374,7 @@ async function load(path: string, keep = false): Promise<boolean> {
     return false
   }
   dir = { ...newDir(path, rev), folders: a.page.folders, files: a.page.files, next: a.page.next, stale: a.page.stale, pages: 1 }
+  for (const name of late) putName(folderRow(name))
   rebuild()
   if (focused >= rows.length) focused = -1
   render()
@@ -546,6 +562,14 @@ function refreshSoon(): void {
   }, 1_200)
 }
 
+/** 正在看的文件夹里多出一个文件夹：就地补一行，不重读，翻过好几页的也能补。 */
+function showFolder(name: string): void {
+  if (dir.loading) late.push(name)
+  if (dir.pages === 0 || dir.folders.includes(name)) return
+  putName(folderRow(name))
+  rebuild()
+}
+
 function applyTransfers(next: TransferState, quiet = false): void {
   const before = new Map(transfers.tasks.map((t) => [t.id, t]))
   const last = new Set(batch.live.length > 0 ? batch.all.map((t) => t.id) : [])
@@ -556,7 +580,11 @@ function applyTransfers(next: TransferState, quiet = false): void {
     const here = `${state.conn.startFolder ? `${state.conn.startFolder}/` : ''}${dir.path}`
     for (const t of next.tasks) {
       const old = before.get(t.id)
-      if (t.dir === 'up' && t.filesDone > (old?.filesDone ?? 0) && here.startsWith(t.remote)) refreshSoon()
+      if (t.dir === 'up' && t.filesDone > (old?.filesDone ?? 0)) {
+        if (here.startsWith(t.remote)) refreshSoon()
+        const folder = newFolder(here, t)
+        if (folder !== null) showFolder(folder)
+      }
       if (t.status !== 'failed' || old?.status === 'failed') continue
       dockOpen = true
       if (t.dir === 'up' && t.fail?.kind === 'denied') denied = `没有权限：无法上传到「${t.target}」`
@@ -751,6 +779,7 @@ async function commitEdit(): Promise<void> {
   if (state.rev === at.rev && dir.path === at.path) { putName({ name: value, folder: true, size: 0, mtime: 0 }); rebuild(); showRow(`${value}/`) }
 }
 
+const folderRow = (name: string): Row => ({ name, folder: true, size: 0, mtime: 0 })
 /** 就地改列表，不用重读，滚动位置也不动。 */
 function putName(r: Row): void {
   if (r.folder) {

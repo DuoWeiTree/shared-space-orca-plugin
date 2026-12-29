@@ -2,7 +2,7 @@
 import fs from 'node:fs'
 import path from 'node:path'
 import { describeError, errorCode, type Log } from '../log.ts'
-import type { Objects } from '../s3/objects.ts'
+import { each, type Objects } from '../s3/objects.ts'
 import type { S3 } from '../s3/client.ts'
 import { arrange, inside, localName, withNumber } from './local-name.ts'
 import { reading, stopIfAborted, TransferError, writing } from './step.ts'
@@ -88,6 +88,17 @@ export async function findConflicts(files: TaskFile[], remote: string, s3: S3, o
   return found
 }
 
+/** 要传的东西里，哪些在目标文件夹里已经有同名的，文件或文件夹都算。 */
+export async function findTaken(task: Task, o: Objects): Promise<string[]> {
+  const names = [...new Set(task.sources.map((s) => s.rel))]
+  const taken = new Set<string>()
+  await each(names, AT_ONCE, async (name) => { if ((await o.stat(task.remote + name)) || (await o.any(`${task.remote}${name}/`))) taken.add(name) })
+  return names.filter((n) => taken.has(n))
+}
+
+/** 下载到指定位置时会用的完整路径。 */
+export const placeFor = (into: string, name: string, platform: string) => inside(into, [localName(name, platform)])
+
 /** 建一个新的文件夹，同名就加编号，绝不混进已有的文件夹里。 */
 async function makeRoot(dir: string, name: string): Promise<string> {
   for (let n = 1; ; n++) {
@@ -101,7 +112,7 @@ async function makeRoot(dir: string, name: string): Promise<string> {
   }
 }
 
-export async function planDownload(task: Task, d: { o: Objects; downloads: string; signal: AbortSignal; platform: string; log?: Log }): Promise<{ files: TaskFile[]; root: string | null }> {
+export async function planDownload(task: Task, d: { o: Objects; /** 存进哪个文件夹 */ downloads: string; signal: AbortSignal; platform: string; log?: Log }): Promise<{ files: TaskFile[]; root: string | null }> {
   await writing(() => fs.promises.mkdir(d.downloads, { recursive: true }))
   if (task.kind === 'file') {
     const it = await d.o.stat(task.remote)

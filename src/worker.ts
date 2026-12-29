@@ -4,6 +4,9 @@ import os from 'node:os'
 import path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnState, ListAnswer, ListPage, ManageAnswer, TransferState, UiState } from './protocol.ts'
+import { createCommands } from './worker/agent/commands.ts'
+import { serveAgent } from './worker/agent/server.ts'
+import { hangSkill, SKILL } from './worker/agent/skill-link.ts'
 import { createConfig } from './worker/config.ts'
 import { createConnection, toFail } from './worker/connection.ts'
 import { createLog, describeError, errorCode } from './worker/log.ts'
@@ -31,7 +34,7 @@ const ALIVE_EVERY = 5 * 60_000
 
 const freshUi = (): UiState => ({ path: '', sortBy: 'name', sortDir: 'asc', filter: '', draft: null, keyNoticeSeen: false })
 
-let stop: (() => void) | null = null
+let stop: (() => Promise<void>) | null = null
 
 export default function activate(orca: OrcaWorkerApi): void {
   const dataDir = process.env.SHARED_SPACE_ORCA_HOME || path.join(os.homedir(), '.shared-space-orca')
@@ -139,13 +142,13 @@ export default function activate(orca: OrcaWorkerApi): void {
     return s
   }
   const tellTransfers = () => { orca.panels.post('transfer.changed', transfers()); showStatus() }
+  const downloads = async () => {
+    const found = await findDownloads({ ...system, home: os.homedir() })
+    log.info('downloads.found', found)
+    return found.dir
+  }
   const engine = createEngine({
-    dir: path.join(dataDir, 'transfer'), log,
-    downloads: async () => {
-      const found = await findDownloads({ ...system, home: os.homedir() })
-      log.info('downloads.found', found)
-      return found.dir
-    },
+    dir: path.join(dataDir, 'transfer'), log, downloads,
     secretOf: config.secretOf, connect: makeS3, current: currentOf,
     onIdleKey: idleKey,
     onLoaded: () => {
@@ -292,13 +295,25 @@ export default function activate(orca: OrcaWorkerApi): void {
   handle('manage.count', (input) => { const at = whereOf(input); return at ? manager.count(at, input.items) : stale })
   handle('manage.act', ({ id, act }) => manager.act(id, act))
 
+  // ---------- 给 AI 用的命令和技能 ----------
+  const stopAgent = serveAgent({ dir: path.join(dataDir, 'agent'), log, run: createCommands({ connection, engine, log, platform: process.platform, busy: manager.busy, downloads }) })
+  // 数据换了地方（测试、预览）时，技能也挂到那里面，不碰这台电脑真的技能文件夹。
+  const skillHome = process.env.SHARED_SPACE_ORCA_HOME || os.homedir()
+  const unhangSkill = hangSkill({
+    source: path.resolve(import.meta.dirname, '../skills', SKILL),
+    roots: [path.join(skillHome, '.agents', 'skills'), path.join(skillHome, '.claude', 'skills')],
+    record: path.join(dataDir, 'agent', 'skill.json'), log
+  })
+
   // 用来证明没有面板请求时后台仍在运行。
   const started = Date.now()
   const alive = setInterval(() => {
     log.info('worker.alive', { pid: process.pid, uptimeS: Math.round((Date.now() - started) / 1000), sincePanelS: lastPanel === null ? null : Math.round((Date.now() - lastPanel) / 1000), phase: connection.state().phase })
   }, ALIVE_EVERY)
 
-  stop = () => {
+  stop = async () => {
+    unhangSkill() // 放最前面：Orca 最多等 2 秒，后面的出错也不能耽误它
+    const answered = stopAgent() // 等着的命令马上得到答复；下面照样先停，不等它
     clearInterval(alive)
     clearTimeout(showing)
     connection.stop()
@@ -306,10 +321,12 @@ export default function activate(orca: OrcaWorkerApi): void {
     engine.stop()
     manager.stop()
     log.info('worker.stop', { pid: process.pid, uptimeS: Math.round((Date.now() - started) / 1000) })
+    await answered
   }
 }
 
-export function deactivate(): void {
-  stop?.()
+export async function deactivate(): Promise<void> {
+  const last = stop
   stop = null
+  await last?.()
 }

@@ -3,7 +3,7 @@ import { test } from 'node:test'
 import type { FailKind, ManageFailKind, FileEntry } from '../src/protocol.ts'
 import { failText, manageFailText } from '../src/panel/copy.ts'
 import { childPath, copyPathOf, crumbsOf, formatSize, formatTime, kindOf, parentPath } from '../src/panel/format.ts'
-import { buildView, needsAll, pickKey, splitItems, topOf, windowOf, type ViewInput } from '../src/panel/list-model.ts'
+import { buildView, needsAll, newFolder, pickKey, splitItems, topOf, windowOf, type ViewInput } from '../src/panel/list-model.ts'
 
 const base: ViewInput = {
   folders: ['素材', '报告10', '报告9'],
@@ -106,4 +106,18 @@ test('每种失败都有大白话，不出现状态码和术语', () => {
     assert.ok(!seen.has(t.short), `重复：${t.short}`)
     seen.add(t.short)
   }
+})
+
+test('别处传来的东西，在正在看的文件夹里会多出哪个文件夹', () => {
+  const up = (remote: string, kind: 'file' | 'folder' | 'many' = 'file') => ({ remote, kind, name: '素材' })
+  assert.equal(newFolder('', up('')), null) // 只多了文件
+  assert.equal(newFolder('', up('', 'folder')), '素材')
+  assert.equal(newFolder('', up('', 'many')), null) // 不知道都有哪些
+  assert.equal(newFolder('', up('新的/里层/')), '新的')
+  assert.equal(newFolder('', up('新的/', 'folder')), '新的')
+  assert.equal(newFolder('资料/', up('资料/新的/')), '新的')
+  assert.equal(newFolder('资料/', up('资料/', 'folder')), '素材')
+  assert.equal(newFolder('资料/', up('资料2/新的/')), null)
+  assert.equal(newFolder('资料/里层/', up('资料/', 'folder')), null) // 传在上一层
+  assert.equal(newFolder('资料/', up('')), null)
 })

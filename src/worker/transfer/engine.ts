@@ -3,14 +3,14 @@ import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import type { Conflict, TransferFail, TransferFailKind, TransferKind, TransferState, TransferStatus, TransferView } from '../../protocol.ts'
-import { describeError, type Log } from '../log.ts'
+import { describeError, errorCode, type Log } from '../log.ts'
 import type { S3 } from '../s3/client.ts'
 import { objects, type Objects } from '../s3/objects.ts'
 import { downloadFile, halfOf } from './download.ts'
 import { openJournal } from './journal.ts'
 import { holdLock } from './lock.ts'
-import { findConflicts, planDownload, planUpload, tidyName } from './plan.ts'
-import { Ask, failOf, isAborted, type Step } from './step.ts'
+import { findConflicts, findTaken, placeFor, planDownload, planUpload, tidyName } from './plan.ts'
+import { Ask, failOf, isAborted, writing, type Step } from './step.ts'
 import type { Task, TaskConn, TaskFile } from './types.ts'
 import { dropParts, uploadFile } from './upload.ts'
 
@@ -20,6 +20,7 @@ const SERVER_ROUNDS = 6
 const KEEP_DONE = 50
 const KEEP_MS = 7 * 24 * 3600_000
 const SHOWN = 200
+const KEEP_ENDS = 200
 const DELAYS = [2_000, 4_000, 8_000, 16_000, 30_000, 60_000]
 
 /** 会自己好起来，等一等再接着传。 */
@@ -44,7 +45,19 @@ type Job = {
 export type Source = { path: string; rel: string }
 export type Current = { ref: string; conn: Omit<TaskConn, 'ref'> }
 
+/** 已经不在清单里的任务是怎么结束的。taken：因为有同名的，没有开始。 */
+export type End = { how: 'done' | 'cancelled' } | { how: 'taken'; names: string[] }
+export type Detail = { view: TransferView; /** 下载：存到了哪里，或准备存到哪里。 */ local: string | null; /** 停下来等人选的重名文件，最多 5 个。 */ asking: string[]; endpoint: string; bucket: string }
+
 export type Engine = {
+  /** 全是新东西才传：目标有同名的就整个不开始，不问人。合成一个任务，返回编号。 */
+  addNewUpload(o: { current: Current; to: string; label: string; sources: { path: string; folder: boolean }[] }): string
+  /** 存到指定的文件夹；那里有同名的就不开始。 */
+  addNewDownload(o: { current: Current; remote: string; name: string; folder: boolean; into: string }): string
+  detail(id: string): Detail | null
+  ended(id: string): End | null
+  /** 正在传的里面，哪个会写到这些位置。 */
+  writing(o: { current: Current; keys: string[] } | { into: string; name: string }): string | null
   addUpload(o: { current: Current; to: string; label: string; paths: string[] }): Promise<number>
   addDownload(o: { current: Current; base: string; items: { name: string; folder: boolean }[] }): void
   /** 面板要交内容过来：先占个位置，交完了叫 received，没交完叫 unread。 */
@@ -93,6 +106,7 @@ export function createEngine(deps: {
   const jobs = new Map<string, Job>()
   const links = new Map<string, Promise<Link | null>>()
   const opened = new Map<string, Link>()
+  const ends = new Map<string, End>()
   let loaded = false
   let stopped = false
   let wake: ReturnType<typeof setTimeout> | undefined
@@ -133,8 +147,10 @@ export function createEngine(deps: {
     if (!task.inbox) return
     fs.promises.rm(task.inbox, { recursive: true, force: true }).catch((e: unknown) => log.warn('inbox.left', { dir: task.inbox, error: describeError(e) }))
   }
-  const forget = (job: Job) => {
+  const forget = (job: Job, end: End = { how: job.task.phase === 'done' ? 'done' : 'cancelled' }) => {
     jobs.delete(job.task.id)
+    ends.set(job.task.id, end)
+    if (ends.size > KEEP_ENDS) ends.delete(ends.keys().next().value!)
     try { journal.remove(job.task) } catch (e) { log.warn('journal.left', { task: job.task.id, error: describeError(e) }) }
     removeInbox(job.task)
     letGo(job.task.conn.ref)
@@ -266,15 +282,31 @@ export function createEngine(deps: {
     }
   }
 
+  const localTaken = async (task: Task): Promise<string[]> => {
+    if (!task.into) return []
+    const at = placeFor(task.into, task.name, platform)
+    return writing(() => fs.promises.lstat(at).then(() => [at], (e: unknown) => { if (errorCode(e) === 'ENOENT') return []; throw e }))
+  }
+  const refuse = (job: Job, names: string[]) => {
+    log.warn('transfer.name_taken', { task: job.task.id, dir: job.task.dir, code: 'SS_NAME_TAKEN', count: names.length, names: names.slice(0, 20) })
+    forget(job, { how: 'taken', names })
+  }
   const plan = async (job: Job) => {
     const { task } = job
     const { signal } = job.stop
     await work(job, 'plan', async (link) => {
+      if (task.strict) {
+        const taken = task.dir === 'up' ? await findTaken(task, link.o) : await localTaken(task)
+        if (signal.aborted) return
+        if (taken.length > 0) return refuse(job, taken)
+      }
       if (task.dir === 'down') {
-        const planned = await planDownload(task, { o: link.o, downloads: await deps.downloads(), signal, platform, log })
+        const planned = await planDownload(task, { o: link.o, downloads: task.into ?? await deps.downloads(), signal, platform, log })
         setTask(job, { ...planned, ...(signal.aborted ? {} : { phase: 'ready' }) }, true) // 取消了也要记下建好的文件夹，好删掉
       } else {
         const { files, links: skipped } = await planUpload(task, { signal, platform, log })
+        const twins = task.strict ? files.filter((f) => f.mode === 'both').map((f) => f.rel) : []
+        if (twins.length > 0 && !signal.aborted) return refuse(job, twins)
         for (const [i, old] of await findConflicts(files, task.remote, link.s3, link.o)) Object.assign(files[i]!, { state: 'ask', old })
         if (signal.aborted) return
         setTask(job, { files, links: skipped, phase: 'ready' }, true)
@@ -480,7 +512,41 @@ export function createEngine(deps: {
     }
   })
 
+  /** 大小写不分的系统上，按不分来比，宁可多拦。 */
+  const samePlace = (p: string) => (platform === 'win32' || platform === 'darwin' ? p.normalize('NFC').toLowerCase() : p)
   return {
+    addNewUpload({ current, to, label, sources }) {
+      const named = sources.map((s) => ({ path: s.path, rel: tidyName(path.basename(s.path), platform) }))
+      const kind: TransferKind = sources.length > 1 ? 'many' : sources[0]!.folder ? 'folder' : 'file'
+      const { task } = add({ ...blank({ current, dir: 'up', kind, name: named[0]!.rel, remote: to, label }), sources: named, strict: true })
+      pump()
+      return task.id
+    },
+    addNewDownload({ current, remote, name, folder, into }) {
+      const { task } = add({ ...blank({ current, dir: 'down', kind: folder ? 'folder' : 'file', name, remote, label: '' }), into, strict: true })
+      pump()
+      return task.id
+    },
+    detail(id) {
+      const job = jobs.get(id)
+      if (!job || job.task.phase === 'cleanup') return null
+      const { task } = job
+      const local = task.dir === 'up' ? null : task.root ?? task.files[0]?.local ?? null
+      return { view: viewOf(job), local, asking: task.files.filter((f) => f.state === 'ask').slice(0, 5).map((f) => f.rel), endpoint: task.conn.endpoint, bucket: task.conn.bucket }
+    },
+    ended: (id) => ends.get(id) ?? (jobs.get(id)?.task.phase === 'cleanup' ? { how: 'cancelled' } : null),
+    writing(o) {
+      for (const { task } of jobs.values()) {
+        if (!unfinished(task) || task.phase === 'cleanup') continue
+        if ('into' in o) {
+          if (task.dir === 'down' && task.into && samePlace(placeFor(task.into, task.name, platform)) === samePlace(placeFor(o.into, o.name, platform))) return task.id
+        } else if (task.dir === 'up' && task.conn.endpoint === o.current.conn.endpoint && task.conn.bucket === o.current.conn.bucket) {
+          const mine = task.sources.length > 0 ? task.sources.map((s) => s.rel) : [task.name]
+          if (mine.some((rel) => o.keys.includes(task.remote + rel))) return task.id
+        }
+      }
+      return null
+    },
     async addUpload({ current, to, label, paths }) {
       const dirs: Source[] = []
       const loose: Source[] = []

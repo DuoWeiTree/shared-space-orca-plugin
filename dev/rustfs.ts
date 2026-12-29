@@ -1,16 +1,17 @@
 // 测试用的临时 RustFS：随机端口、随机密钥、用完连数据一起删。不碰任何现有的存储。
-import { execFile } from 'node:child_process'
+import { execFile, execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import { promisify } from 'node:util'
+import { onLeave } from './leave.ts'
 import { signRequest } from '../src/worker/s3/sign.ts'
 
 const run = promisify(execFile)
 const IMAGE = 'rustfs/rustfs:1.0.6'
 
 export type Admin = { endpoint: string; accessKey: string; secretKey: string }
-export type Rustfs = Admin & { stop(): Promise<void> }
+export type Rustfs = Admin & { name: string; stop(): Promise<void> }
 
 /** 没有 docker 或镜像时返回原因，测试据此跳过。 */
 export async function rustfsMissing(): Promise<string | false> {
@@ -26,13 +27,14 @@ export async function rustfsMissing(): Promise<string | false> {
 export async function startRustfs(data?: string): Promise<Rustfs> {
   const accessKey = 'test' + randomBytes(6).toString('hex')
   const secretKey = randomBytes(18).toString('hex')
-  const { stdout } = await run('docker', ['run', '-d', '--rm', '-p', '127.0.0.1::9000', '--label', 'shared-space-test', '-e', 'RUSTFS_ACCESS_KEY', '-e', 'RUSTFS_SECRET_KEY', ...(data ? ['-v', `${data}:/data`, '--user', `${process.getuid!()}:${process.getgid!()}`] : []), IMAGE], {
+  const name = 'shared-space-test-' + randomBytes(6).toString('hex') // 先定名字再起，起到一半被中断也找得到
+  const left = onLeave(() => execFileSync('docker', ['rm', '-f', '-v', name], { stdio: ['ignore', 'ignore', 'inherit'] }))
+  const stop = async () => { await run('docker', ['rm', '-f', '-v', name]); left() }
+  await run('docker', ['run', '-d', '--rm', '--name', name, '-p', '127.0.0.1::9000', '--label', 'shared-space-test', '-e', 'RUSTFS_ACCESS_KEY', '-e', 'RUSTFS_SECRET_KEY', ...(data ? ['-v', `${data}:/data`, '--user', `${process.getuid!()}:${process.getgid!()}`] : []), IMAGE], {
     env: { ...process.env, RUSTFS_ACCESS_KEY: accessKey, RUSTFS_SECRET_KEY: secretKey }
   })
-  const id = stdout.trim()
-  const stop = async () => { await run('docker', ['rm', '-f', '-v', id]) }
   try {
-    const port = (await run('docker', ['port', id, '9000/tcp'])).stdout.trim().split(':').pop()
+    const port = (await run('docker', ['port', name, '9000/tcp'])).stdout.trim().split(':').pop()
     const admin = { endpoint: `http://127.0.0.1:${port}`, accessKey, secretKey }
     for (let i = 0; ; i++) {
       const status = await call(admin, 'GET', '/').then((r) => r.status, () => 0)
@@ -40,7 +42,7 @@ export async function startRustfs(data?: string): Promise<Rustfs> {
       if (i > 150) throw new Error(`RustFS 没起来，最后一次状态 ${status}`)
       await new Promise((r) => setTimeout(r, 200))
     }
-    return { ...admin, stop }
+    return { ...admin, name, stop }
   } catch (e) {
     await stop()
     throw e

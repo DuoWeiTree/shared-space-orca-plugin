@@ -59,6 +59,10 @@ export type Task = {
   sources: { path: string; rel: string }[]
   /** 下载文件夹：在「下载」里建的那个文件夹。 */
   root: string | null
+  /** 下载：存进哪个文件夹。没有就是系统的「下载」。 */
+  into?: string
+  /** 有同名的就整个不开始，不问人。 */
+  strict?: true
   /** 拖进来的内容暂存在哪，传完要删。 */
   inbox: string | null
   phase: Phase

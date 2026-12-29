@@ -1,7 +1,7 @@
 // 用独立的无界面 Chrome 把面板的每个状态走一遍：真的点击和按键、断言、截图。
 // 存储是临时 RustFS，浏览器资料放临时目录；都用完就删。用法：node dev/shots.ts [输出目录]
-// 分十份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 10 只跑其中一份。
-import { spawn } from 'node:child_process'
+// 分十一份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 11 只跑其中一份。
+import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import fs from 'node:fs'
@@ -9,6 +9,7 @@ import http from 'node:http'
 import net, { type AddressInfo } from 'node:net'
 import os from 'node:os'
 import path from 'node:path'
+import { onLeave } from './leave.ts'
 import { cable, call, encodeKey, makeBucket, putAll, startRustfs } from './rustfs.ts'
 import { serve } from './serve.ts'
 
@@ -17,8 +18,9 @@ const PART = process.argv[3]
 if (!PART) {
   fs.rmSync(OUT, { recursive: true, force: true })
   fs.mkdirSync(OUT, { recursive: true })
-  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10'].map(async (part) => {
+  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].map(async (part) => {
     const child = spawn(process.execPath, [import.meta.filename, OUT, part], { stdio: ['ignore', 'pipe', 'inherit'] })
+    onLeave(() => child.kill()) // 每一份自己收自己的存储、浏览器和临时文件夹
     let out = ''
     child.stdout.on('data', (d) => { out += d })
     const [code] = await once(child, 'exit') as [number]
@@ -29,6 +31,7 @@ if (!PART) {
 }
 const WIDTHS = [219, 349, 560, 858]
 const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ss-shots-'))
+onLeave(() => fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }))
 const sleep = (ms: number) => new Promise((ok) => setTimeout(ok, ms))
 const problems: string[] = []
 let checks = 0
@@ -37,6 +40,7 @@ const expect = (ok: boolean, what: string) => { checks++; if (!ok) { problems.pu
 // ---------- 浏览器 ----------
 async function browser() {
   const chrome = spawn(process.env.CHROME ?? 'google-chrome', ['--headless=new', '--remote-debugging-port=0', `--user-data-dir=${tmp}/chrome`, '--no-first-run', '--hide-scrollbars', '--force-device-scale-factor=2', 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] })
+  onLeave(() => chrome.kill('SIGKILL'))
   const ws = await new Promise<string>((ok, no) => {
     let text = ''
     chrome.stderr.on('data', (d) => { text += d; const m = /ws:\/\/\S+/.exec(text); if (m) ok(m[0]) })
@@ -692,6 +696,85 @@ async function part4() {
 
 }
 
+/** 和 AI 一样，用技能里的脚本传。 */
+const byAi = (to: string, file: string) => new Promise<void>((ok) => {
+  execFile('sh', [path.join(import.meta.dirname, '../skills/orca-shared-space/scripts/shared-space.sh'), 'upload', '--to', to, file], (e, out, err) => {
+    expect(!e, `AI 传到「${to}」没成：${out}${err}`)
+    ok()
+  })
+})
+/** 一行在画面里的高低。 */
+const topOn = (name: string) => ev(`${row(name)}?.closest('.file-row').getBoundingClientRect().top ?? null`) as Promise<number | null>
+const scrolled = () => ev(`document.getElementById('wrap').scrollTop`) as Promise<number>
+
+/** AI 往下面的新文件夹里传，停在上层的面板要自己多出这个文件夹，手上的事不受影响。 */
+async function part11() {
+  await connect()
+  const file = local('AI 传的.txt', '你好')
+  await until('最上层', row('录音.m4a'))
+  await size(349, 420)
+
+  // 停在最上面：直接看得到
+  await ev(`document.getElementById('wrap').scrollTop=0`)
+  await byAi('AI 一/里层', file)
+  await until('最上层多出文件夹', row('AI 一'))
+  expect(await scrolled() === 0, '停在最上面时不滚动')
+
+  // 选着东西、滚到文件那一段
+  await tag('录音.m4a')
+  await click('[data-t="1"] .file-main', 'left', 2)
+  await until('选中', `document.querySelectorAll('.file-row[aria-selected="true"], .file-row.is-selected, .file-row.selected').length===1`)
+  const rowsNow = () => ev(`Number(document.getElementById('wrap').getAttribute('aria-rowcount'))`) as Promise<number>
+  const many = await rowsNow()
+  let before = await topOn('录音.m4a')
+  const chosen = `document.getElementById('selectBar').innerText+document.getElementById('wrap').getAttribute('aria-activedescendant').replace(/\\d+/,'')`
+  const bar = await ev(chosen)
+  const at = `document.getElementById(document.getElementById('wrap').getAttribute('aria-activedescendant'))?.querySelector('.file-name').textContent`
+  const on = await ev(at)
+  await byAi('AI 二', file)
+  await sleep(1_500)
+  expect(await rowsNow() === many + 1, '选着东西时也多出来')
+  expect(await ev(chosen) === bar && await ev(at) === on && on === '录音.m4a', `选择变了：${await ev(at)}`)
+  expect(Math.abs((await topOn('录音.m4a') ?? 1e9) - before!) < 1, `选着的那一行挪了：${before} → ${await topOn('录音.m4a')}`)
+  await key('Escape')
+
+  // 正在改名，名字打到一半
+  await rowMenuOf('录音.m4a', -1)
+  await key('Escape')
+  await ev(`document.getElementById('wrap').focus()`)
+  await key('F2')
+  await until('改名框', `document.activeElement.id==='editInput'`)
+  await type('#editInput', '打到一半')
+  const box = () => ev(`document.getElementById('editInput').getBoundingClientRect().top`) as Promise<number>
+  before = await box()
+  await byAi('AI 三', file)
+  await sleep(1_500)
+  expect(await rowsNow() === many + 2, '改着名时也多出来')
+  expect(await ev(`document.activeElement.id==='editInput' && document.activeElement.value==='打到一半'`), '改到一半的名字还在，焦点也在')
+  expect(Math.abs(await box() - before!) < 1, `改名框挪了：${before} → ${await box()}`)
+  await key('Escape')
+  await ev(`document.getElementById('wrap').scrollTop=0`)
+  await sleep(100)
+  await until('另外两个也在', `${row('AI 二')} && ${row('AI 三')}`)
+
+  // 滚在一堆文件夹中间，内容又不止一页
+  await openRow('很多文件')
+  await until('第一页', text('已加载 1,000 项'))
+  await ev(`document.getElementById('wrap').scrollTop=500`)
+  await sleep(200)
+  const seen = await ev(`[...document.querySelectorAll('.file-row')].find(e=>e.getBoundingClientRect().top>250).querySelector('.file-name').textContent`) as string
+  before = await topOn(seen)
+  await byAi('很多文件/AI 四/里层', file)
+  await until('行数加一', `document.getElementById('wrap').getAttribute('aria-rowcount')==='1001'`)
+  expect(Math.abs((await topOn(seen) ?? 1e9) - before!) < 1, `不止一页时，正在看的行挪了：${before} → ${await topOn(seen)}`)
+  await byAi('很多文件', path.dirname(local('AI 五/x.txt', 'x')))
+  await until('整个文件夹传进来也有', `document.getElementById('wrap').getAttribute('aria-rowcount')==='1002'`)
+  expect(Math.abs((await topOn(seen) ?? 1e9) - before!) < 1, `传进文件夹后，正在看的行挪了：${before} → ${await topOn(seen)}`)
+  await ev(`document.getElementById('wrap').scrollTop=0`)
+  await until('在最前面', `${row('AI 四')} && ${row('AI 五')}`)
+  await size(349, 700)
+}
+
 async function part6() {
   await connect()
   // ---------- 上传文件夹、太大 ----------
@@ -1090,7 +1173,7 @@ async function part10() {
 }
 
 try {
-  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10]()
+  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10, 11: part11 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11]()
 } catch (e) {
   problems.push(`中断：${(e as Error).stack}`)
   console.log('当时画面：', await ev(`document.getElementById('panel')?.innerText.slice(0,500)`).catch(() => '看不到'))
@@ -1105,7 +1188,5 @@ await app.close()
 await wire.off().catch(() => {})
 mute.close(); web.close(); web.closeAllConnections()
 await rust.stop()
-await sleep(300)
-fs.rmSync(tmp, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 })
 console.log(`\n${checks} 项检查，${problems.length} 项不对\n${problems.join('\n')}`)
 process.exit(problems.length ? 1 : 0)
