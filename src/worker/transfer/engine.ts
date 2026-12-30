@@ -6,6 +6,7 @@ import type { Conflict, TransferFail, TransferFailKind, TransferKind, TransferSt
 import { describeError, errorCode, type Log } from '../log.ts'
 import type { S3 } from '../s3/client.ts'
 import { objects, type Objects } from '../s3/objects.ts'
+import { hidePaths } from '../system/run.ts'
 import { downloadFile, halfOf } from './download.ts'
 import { openJournal } from './journal.ts'
 import { holdLock } from './lock.ts'
@@ -551,7 +552,7 @@ export function createEngine(deps: {
       const dirs: Source[] = []
       const loose: Source[] = []
       for (const p of paths) {
-        const st = await fs.promises.stat(p).catch((e: unknown) => { log.warn('transfer.source_unreadable', { error: describeError(e) }); return null })
+        const st = await fs.promises.stat(p).catch((e: unknown) => { const why = describeError(e); log.warn('transfer.source_unreadable', { error: { ...why, message: hidePaths(why.message) } }); return null })
         ;(st?.isDirectory() ? dirs : loose).push({ path: p, rel: tidyName(path.basename(p), platform) || 'root' })
       }
       const make = (kind: TransferKind, sources: Source[]) => add({ ...blank({ current, dir: 'up', kind, name: sources[0]!.rel, remote: to, label }), sources })

@@ -54,7 +54,7 @@ test('选文件、选文件夹：中文、空格、百分号的路径都对；�
 
 test('没有服务、太旧、没有总线：换别的办法', { skip }, async () => {
   const seen: string[] = []
-  const deps = (env: Record<string, string>) => ({ platform: 'linux', env, log, run: async (cmd: string) => { seen.push(cmd); return { code: 0, stdout: '/z\n', stderr: '' } } })
+  const deps = (env: Record<string, string>) => ({ platform: 'linux', env, log, dir: '', run: async (cmd: string) => { seen.push(cmd); return { code: 0, stdout: '/z\n', stderr: '' } } })
   const [none, old] = await Promise.all([desk(), desk(2, 0, '/p')])
   assert.deepEqual(await pick(false, deps(none.env)), ['/z'])
   assert.deepEqual(await pick(true, deps(old.env)), ['/z'])

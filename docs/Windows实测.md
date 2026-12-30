@@ -31,6 +31,41 @@
 | ☐ 6 | 点「上传」→「上传文件夹」，选「资料」 | 弹出的是选文件夹的窗口。传完后列表里有「资料」，点进去文件齐全，空文件夹也在 |
 | ☐ 7 | 点「上传」→「上传文件」，再选一次第 5 步的某个文件 | 弹出「已有同名文件」。选「两个都留」，列表里多出一个名字带 `(2)` 的 |
 
+选完以后没有反应的，先看日志（`.shared-space-orca\logs`，在用户文件夹里），一次选择会依次留下这些：
+
+| 日志 | 意思 |
+|---|---|
+| `pick.start` | 开始打开选择窗口 |
+| `pick.stage` 的 `loaded`、`shown`、`OK` 或 `Cancel` | 窗口准备好了、要显示了、点了哪个按钮。停在哪一步，就卡在哪一步 |
+| `pick.waiting` | 一分钟还没有结果，之后每十分钟再记一次。停在 `shown` 多半是还没选 |
+| `pick.result` | 结果拿到了。`from: file` 表示来自结果文件，`answer` 是点了什么，`paths` 是路径个数 |
+| `pick.lingering` | 结果已经拿到，但窗口进程 3 秒还没有自己退出，被收掉了。上传不受影响 |
+| `pick.done`，然后 `transfer.added` | 拿到了几个路径，开始传 |
+| `pick.output` | 窗口进程的结局。`from` 是 `file` 表示有结果文件，是空的表示没有；`stdout` 说标准输出当时好不好；还有退出码 `code`、被什么信号结束 `signal`、走过哪些步骤 `stages`、输出多少字节 `outBytes`、不认识的行数 `strange`、最后几行 `tail`、报错 `stderr` |
+| `pick.failed`、`pick.not_started` | 窗口出错、选好了但没能开始传。原因在 `error` 里 |
+| `pick.swept` | 启动时清掉了上次遗留的结果文件，记个数 |
+
+结果写在插件数据文件夹的 `picker` 里，读完就删。标准输出只用来记日志，坏了也不影响上传。`pick.output` 里的 `stdout` 这样看：
+
+| `stdout` | 意思 |
+|---|---|
+| `ok` | 好的，窗口关掉以后写的也收到了 |
+| `write-failed`（退出码 3） | 坏了，往里写的时候出错 |
+| `handle-gone`（退出码 4） | 坏了，开窗口期间句柄变得用不了 |
+| `lost` | 窗口关掉以后写的没有收到，也没有报错。`outEndMs` 比 `exitMs` 小很多，是半路被关掉的；`strange` 大于 0，是有别的东西也在往里写，看 `tail` |
+| `unknown` | 进程是被结束的，看不出来 |
+
+没有结果文件时，看 `stages` 停在哪一步、`code` 和 `stderr`。退出码 6 是结果文件写不了，`error.code` 会是 `SS_PICKER_DIR`。
+
+日志看不出来时，单独跑检查脚本 [`dev/windows-picker-check.ps1`](../dev/windows-picker-check.ps1)。把它复制到那台电脑，在桌面上打开 PowerShell：
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\windows-picker-check.ps1
+powershell -ExecutionPolicy Bypass -File .\windows-picker-check.ps1 -Folder
+```
+
+它会先后弹出三次窗口：0.2.0 的写法、带记录的 0.2.0 写法、新写法，各选一次。它记下每一步的时间和窗口进程的全部输出，并对选中的文件读开头 8 个字节；不上传，也不改设置。带记录那次和新写法各会写一个临时文件，看完就删。云盘里还没下到本机的文件，读它会让云盘开始下载，请选普通文件。
+
 ## 三、拖拽
 
 | | 做什么 | 应该看到什么 |

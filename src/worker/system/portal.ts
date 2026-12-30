@@ -12,7 +12,7 @@ const REQUEST = 'org.freedesktop.portal.Request'
 
 const missing = (why: string, cause?: unknown) => Object.assign(new Error(`桌面自带的选择窗口用不了：${why}`, { cause }), { code: 'SS_NO_PORTAL' })
 
-export async function pickWithPortal(folder: boolean, env: Record<string, string | undefined>, log: Log): Promise<string[] | null> {
+export async function pickWithPortal(folder: boolean, env: Record<string, string | undefined>, log: Log, signal?: AbortSignal): Promise<string[] | null> {
   const address = env.DBUS_SESSION_BUS_ADDRESS || (env.XDG_RUNTIME_DIR ? `unix:path=${env.XDG_RUNTIME_DIR}/bus` : '')
   if (!address) throw missing('没有会话总线')
   let bus: Bus
@@ -21,6 +21,8 @@ export async function pickWithPortal(folder: boolean, env: Record<string, string
   } catch (e) {
     throw missing('连不上会话总线', e)
   }
+  const stop = () => bus.close()
+  signal?.addEventListener('abort', stop, { once: true })
   try {
     let version: number
     try {
@@ -67,6 +69,7 @@ export async function pickWithPortal(folder: boolean, env: Record<string, string
       await new Promise<void>((ok) => { wake = ok })
     }
   } finally {
+    signal?.removeEventListener('abort', stop)
     bus.close()
   }
 }

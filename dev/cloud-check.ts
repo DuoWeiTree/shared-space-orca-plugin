@@ -65,7 +65,7 @@ const rejected = (from: number) => rows.slice(from).some((r) => r.ev === 'mpu.pa
 
 // ---------- 连接，走和插件一样的代码 ----------
 const proxy = readSystemProxy({ platform: process.platform, env: process.env, run: async (cmd, args) => {
-  const r = await runCommand(cmd, args, 5_000)
+  const r = await runCommand(cmd, args, { timeoutMs: 5_000 })
   if (r.code !== 0) throw Object.assign(new Error(`${cmd} 退出码 ${r.code}`), { code: 'SS_PROXY_READ' })
   return r.stdout
 } })

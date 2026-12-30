@@ -603,10 +603,26 @@ function applyTransfers(next: TransferState, quiet = false): void {
   render()
 }
 
-function pickFiles(folder: boolean, at = { rev: state!.rev, path: ui.path }): void {
-  if (blocked(at.path)) return
-  if (transfers.picking) return say('选择窗口已经开着，可能被别的窗口挡住了', 4_000)
-  fine('打不开选择窗口', request('transfer.pick', { ...at, folder }))
+const PICK_TEXT = {
+  'no-picker': '这台电脑打不开选择窗口，请装上 zenity 或 kdialog，或直接把文件拖进来',
+  'pick-failed': '选择窗口出错了，请再试一次。20 MB 以内可以直接拖进来',
+  'cant-write': '插件的数据文件夹写不进去，请检查磁盘空间和权限',
+  'no-path': '选的位置不在这台电脑的磁盘上，请先复制到电脑里再上传',
+  'not-started': '选好了，但没能开始上传，请再选一次'
+}
+let againUntil = 0
+/** 回答有没有去开窗口。上一个窗口还没关时先说一声，再点一次才重开。 */
+function pickFiles(folder: boolean, at = { rev: state!.rev, path: ui.path }): boolean {
+  if (blocked(at.path)) return false
+  const again = transfers.picking
+  if (again && Date.now() > againUntil) {
+    againUntil = Date.now() + 15_000
+    say('上一个选择窗口还没关。找不到它就再点一次，会重新打开', 6_000)
+    return false
+  }
+  againUntil = 0
+  fine('打不开选择窗口', request('transfer.pick', { ...at, folder, again }))
+  return true
 }
 const uploadMenu = (anchor: HTMLElement) => openMenu(anchor, [
   { html: `<span class="menu-item-left">${ICONS.doc}<span>上传文件</span></span>`, run: () => pickFiles(false) },
@@ -1059,9 +1075,7 @@ const act: Record<string, (el: HTMLElement, row: Row | undefined) => void> = {
   'skip-all': () => resolve('skip', true),
   'big-pick': (el) => {
     if (!big) return
-    const already = transfers.picking
-    pickFiles(el.dataset.folder === '1', { rev: big.rev, path: big.path })
-    if (already) return
+    if (!pickFiles(el.dataset.folder === '1', { rev: big.rev, path: big.path })) return
     // 文件和文件夹混着拖的，选完一种还留着另一种。
     if (el.dataset.folder === '1') big.folders = 0
     else big.files = 0
@@ -1230,6 +1244,6 @@ plugin.on('manage.note', noteManage)
 plugin.on('transfer.note', ({ kind, count: n }) => {
   if (kind === 'in-manage') return say('要传的文件夹正在改名或删除，等做完再试', 4_000)
   if (kind === 'picked') { if (batch.live.length > 0) say(`开始上传 ${n} 项`) } // 已经传完的就不说「开始」了
-  else say(kind === 'no-picker' ? '这台电脑打不开选择窗口，请装上 zenity 或 kdialog，或直接把文件拖进来' : '没能打开选择窗口，请再试一次', 6_000)
+  else say(PICK_TEXT[kind], 6_000)
 })
 void boot()

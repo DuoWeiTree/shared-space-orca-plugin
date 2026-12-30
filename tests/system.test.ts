@@ -42,13 +42,8 @@ test('Mac「下载」固定是 ~/Downloads', async () => {
   assert.equal((await findDownloads({ platform: 'darwin', env: {}, home: '/Users/u', run: never })).dir, '/Users/u/Downloads')
 })
 
-test('选择窗口：选中、取消、出错分得开', async () => {
-  const win = (stdout: string, code = 0, stderr = '') => pick(false, { platform: 'win32', env: {}, log, run: async () => ({ code, stdout, stderr }) })
-  assert.deepEqual(await win('PATH C:\\a b\\中 文.txt\r\nPATH D:\\x.bin\r\nDONE\r\n'), ['C:\\a b\\中 文.txt', 'D:\\x.bin'])
-  assert.equal(await win('CANCEL\r\nDONE\r\n'), null)
-  await assert.rejects(win('', 1, 'execution of scripts is disabled'), /disabled/)
-  await assert.rejects(win(''), /没有给出结果/)
-  const mac = (stdout: string, code = 0, stderr = '') => pick(true, { platform: 'darwin', env: {}, log, run: async (c) => { assert.equal(c, 'osascript'); return { code, stdout, stderr } } })
+test('Mac 选择窗口：选中、取消、出错分得开', async () => {
+  const mac = (stdout: string, code = 0, stderr = '') => pick(true, { platform: 'darwin', env: {}, log, dir: '', run: async (c) => { assert.equal(c, 'osascript'); return { code, stdout, stderr } } })
   assert.deepEqual(await mac('/Users/u/图 片/\n'), ['/Users/u/图 片/'])
   assert.equal(await mac('', 1, 'execution error: User canceled. (-128)'), null)
   await assert.rejects(mac('', 1, 'not allowed (-1743)'), /1743/)
@@ -57,12 +52,12 @@ test('选择窗口：选中、取消、出错分得开', async () => {
 test('Linux：先 zenity，没有就 kdialog，都没有就说缺什么', async () => {
   const have = (...names: string[]) => {
     const seen: string[] = []
-    return { seen, deps: { platform: 'linux', env: {}, log, run: async (c: string): Promise<RunResult> => { seen.push(c); if (!names.includes(c)) throw enoent(); return { code: 0, stdout: '/a/一.txt\n/b\n', stderr: '' } } } }
+    return { seen, deps: { platform: 'linux', env: {}, log, dir: '', run: async (c: string): Promise<RunResult> => { seen.push(c); if (!names.includes(c)) throw enoent(); return { code: 0, stdout: '/a/一.txt\n/b\n', stderr: '' } } } }
   }
   const z = have('zenity', 'kdialog')
   assert.deepEqual([await pick(false, z.deps), z.seen], [['/a/一.txt', '/b'], ['zenity']])
   const k = have('kdialog')
   assert.deepEqual([await pick(false, k.deps), k.seen], [['/a/一.txt', '/b'], ['zenity', 'kdialog']])
   await assert.rejects(pick(false, have().deps), /zenity.*kdialog/)
-  assert.equal(await pick(false, { platform: 'linux', env: {}, log, run: async () => ({ code: 1, stdout: '', stderr: '' }) }), null)
+  assert.equal(await pick(false, { platform: 'linux', env: {}, log, dir: '', run: async () => ({ code: 1, stdout: '', stderr: '' }) }), null)
 })

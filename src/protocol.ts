@@ -208,7 +208,7 @@ declare module 'orca' {
     'conn.disconnect': { output: { state: ConnState; secretLeft: boolean } }
     'files.list': { input: { rev: number; path: string; token: string | null }; output: ListAnswer }
     /** 马上返回；窗口的结果从 transfer.changed 和 transfer.note 来。 */
-    'transfer.pick': { input: { rev: number; path: string; folder: boolean }; output: null }
+    'transfer.pick': { input: { rev: number; path: string; folder: boolean; /** 上一个窗口还没关：关掉它，重新开一个。 */ again?: boolean }; output: null }
     'transfer.download': { input: { rev: number; path: string; items: { name: string; folder: boolean }[] }; output: null }
     'transfer.cancel': { input: { id: string | null }; output: null }
     'transfer.retry': { input: { id: string }; output: { ok: boolean } }
@@ -233,7 +233,7 @@ declare module 'orca' {
     'transfer.changed': TransferState
     'manage.changed': ManageView | null
     'manage.note': ManageNote
-    /** 选择窗口打不开之类，说一句就行的事。 */
-    'transfer.note': { kind: 'no-picker' | 'pick-failed' | 'picked' | 'in-manage'; count: number }
+    /** 选择窗口打不开之类，说一句就行的事。cant-write：插件的数据文件夹写不了；no-path：点了确定但没有本机路径；not-started：选好了但没能开始传。 */
+    'transfer.note': { kind: 'no-picker' | 'pick-failed' | 'cant-write' | 'no-path' | 'not-started' | 'picked' | 'in-manage'; count: number }
   }
 }

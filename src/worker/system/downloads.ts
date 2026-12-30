@@ -1,16 +1,16 @@
 // 找系统真正的「下载」文件夹。Windows 上用户可能挪过位置，所以问系统，不自己拼。
 import fs from 'node:fs'
 import path from 'node:path'
-import { errorCode } from '../log.ts'
+import { errorCode, type Log } from '../log.ts'
 import { failed, linesOf, powershell, type Run } from './run.ts'
 
-export type SystemDeps = { platform: string; env: Record<string, string | undefined>; run: Run }
+export type SystemDeps = { platform: string; env: Record<string, string | undefined>; run: Run; log?: Log }
 
 export async function findDownloads(deps: SystemDeps & { home: string }): Promise<{ dir: string; via: string }> {
   const { platform, env, home, run } = deps
   if (platform === 'win32') {
     const [cmd, args] = powershell(env, `'PATH ' + (New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path`)
-    const r = await run(cmd, args, 20_000)
+    const r = await run(cmd, args, { timeoutMs: 20_000, ...(deps.log ? { log: deps.log } : {}) })
     const dir = linesOf(r.stdout).find((l) => l.startsWith('PATH '))?.slice(5).trim()
     if (r.code !== 0 || !dir) throw failed('PowerShell', r)
     return { dir, via: 'Windows 已知文件夹' }

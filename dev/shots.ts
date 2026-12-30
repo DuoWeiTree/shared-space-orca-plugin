@@ -1154,6 +1154,34 @@ async function part10() {
   await size(349, 700)
   await ev(`__emit('transfer.changed',{tasks:[],conflicts:0,conflict:null,picking:false})`)
 
+  // ---------- 选择窗口的几种结果，都要说清下一步 ----------
+  const toast = `document.getElementById('toast').textContent`
+  const whole = `(()=>{const t=document.getElementById('toast');return t.scrollHeight<=t.clientHeight+1&&t.scrollWidth<=t.clientWidth+1})()`
+  for (const [kind, words] of [['pick-failed', '选择窗口出错了，请再试一次。20 MB 以内可以直接拖进来'], ['no-path', '选的位置不在这台电脑的磁盘上，请先复制到电脑里再上传'], ['not-started', '选好了，但没能开始上传，请再选一次'], ['cant-write', '插件的数据文件夹写不进去，请检查磁盘空间和权限']] as const) {
+    await ev(`__emit('transfer.note',{kind:'${kind}',count:0})`)
+    await sleep(300)
+    expect((await ev(toast)).includes(words), `${kind} 说清下一步`)
+    await size(219, 700)
+    expect(await ev(whole), `${kind} 最窄时整句都看得到`)
+    await shot(`92-选择窗口-${kind}`, { widths: WIDTHS })
+  }
+  // 上一个窗口还没关：第一次只说一声，再点才去重开
+  await ev(`__emit('transfer.changed',{tasks:[],conflicts:0,conflict:null,picking:true})`)
+  const picks = `window.__calls.filter(n=>n.startsWith('transfer.pick')).length`
+  const chooseFiles = async () => { await click('[data-act="upload-menu"]'); await click('#menu [data-item="0"]') }
+  fs.writeFileSync(pickList, '')
+  const before = await ev(picks)
+  await chooseFiles()
+  await sleep(300)
+  expect((await ev(toast)).includes('再点一次，会重新打开'), '窗口还没关时说清怎么办')
+  expect(await ev(picks) === before, '第一次不去打扰已经开着的窗口')
+  await size(219, 700)
+  expect(await ev(whole), '最窄时整句都看得到')
+  await shot('93-选择窗口还没关', { widths: WIDTHS })
+  await chooseFiles()
+  await until('再点一次就重开', `${picks} === ${before} + 1`)
+  await ev(`__emit('transfer.changed',{tasks:[],conflicts:0,conflict:null,picking:false})`)
+
   // ---------- 断网时 ----------
   await tag('录音.m4a')
   await click('[data-t="1"] .file-main', 'left', 2)

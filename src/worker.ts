@@ -15,7 +15,7 @@ import { createRouter, readSystemProxy, type ProxySettings } from './worker/net/
 import { createS3, type Listing } from './worker/s3/client.ts'
 import { createStatusItem } from './worker/status-bar.ts'
 import { findDownloads } from './worker/system/downloads.ts'
-import { pick } from './worker/system/picker.ts'
+import { pick, sweepPicks } from './worker/system/picker.ts'
 import { failed, run } from './worker/system/run.ts'
 import { createEngine, type Current } from './worker/transfer/engine.ts'
 import { createInbox } from './worker/transfer/inbox.ts'
@@ -31,6 +31,9 @@ const DROP_WAIT = 5_000
 const REMEMBERED_FOLDERS = 20
 const PROXY_TTL = 60_000
 const ALIVE_EVERY = 5 * 60_000
+/** 选择窗口开了这么久还没结果就记一条，之后隔一阵再记。 */
+const PICK_SLOW = 60_000
+const PICK_REMIND = 10 * 60_000
 
 const freshUi = (): UiState => ({ path: '', sortBy: 'name', sortDir: 'asc', filter: '', draft: null, keyNoticeSeen: false })
 
@@ -48,7 +51,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const s = await readSystemProxy({
       platform: process.platform, env: process.env,
       run: async (cmd, args) => {
-        const r = await run(cmd, args, 5_000)
+        const r = await run(cmd, args, { timeoutMs: 5_000, log })
         if (r.code !== 0) throw failed(cmd, r)
         return r.stdout
       }
@@ -81,6 +84,8 @@ export default function activate(orca: OrcaWorkerApi): void {
   const remembered = new Map<string, ListPage>()
   let ui = freshUi()
   const system = { platform: process.platform, env: process.env, run, log }
+  const pickDir = path.join(dataDir, 'picker')
+  sweepPicks(pickDir, log)
   const inUse = (ref: string) => engine.pending(ref) || manager.pending(ref)
   const makeS3 = (conn: { endpoint: string; bucket: string; accessKey: string; region: string }, secretKey: string) =>
     createS3({ endpoint: conn.endpoint, bucket: conn.bucket, accessKey: conn.accessKey, region: conn.region, secretKey, router: createRouter({ lookup, proxy }), log })
@@ -133,9 +138,9 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   const dropKey = (what: string, done: Promise<void>) => { done.catch((e: unknown) => log.error(what, { error: describeError(e) })) }
   const idleKey = (ref: string) => { if (!inUse(ref)) dropKey('secret.release_failed', config.release(ref)) }
-  let picking = false
+  let picking: AbortController | null = null
   const transfers = (): TransferState => {
-    const s: TransferState = { ...engine.state(), picking }
+    const s: TransferState = { ...engine.state(), picking: picking !== null }
     // 名字特别长的失败清单可能超过一条消息的上限，先减细节，再减已完成的。
     if (Buffer.byteLength(JSON.stringify(s)) > POST_LIMIT) s.tasks = s.tasks.map((t) => ({ ...t, failed: t.failed.slice(0, 1) }))
     while (s.tasks.length > 1 && Buffer.byteLength(JSON.stringify(s)) > POST_LIMIT) s.tasks = s.tasks.slice(Math.ceil(s.tasks.length / 4))
@@ -241,23 +246,44 @@ export default function activate(orca: OrcaWorkerApi): void {
   }
   handle('transfer.pick', (input) => {
     const { current, base, label } = placeOf(input)
-    if (picking || inManage(current, [base])) return null
-    picking = true
+    if (picking && !input.again) { log.info('pick.still_open', { folder: input.folder }); return null }
+    if (inManage(current, [base])) return null
+    picking?.abort()
+    const mine = picking = new AbortController()
     tellTransfers()
     const started = Date.now()
+    const about = () => ({ folder: input.folder, ms: Date.now() - started })
+    log.info('pick.start', { folder: input.folder, again: input.again === true })
+    // 一直没有结果也要留痕：看不出是人还没选，还是卡住了。
+    let waiting = setTimeout(function still() {
+      log.warn('pick.waiting', about())
+      waiting = setTimeout(still, PICK_REMIND)
+    }, PICK_SLOW)
     // 人可能很久才选完，所以不让请求等着。
     void (async () => {
-      let note: { kind: 'no-picker' | 'pick-failed' | 'picked'; count: number } | null = null
+      let note: { kind: 'no-picker' | 'pick-failed' | 'cant-write' | 'no-path' | 'not-started' | 'picked'; count: number } | null = null
+      let chosen: number | null = null
       try {
-        const paths = await pick(input.folder, system)
-        log.info('pick.done', { folder: input.folder, count: paths?.length ?? null, ms: Date.now() - started })
-        const keys = [base, ...(paths ?? []).flatMap((p) => [base + path.basename(p), `${base}${path.basename(p)}/`])]
-        if (paths?.length && !inManage(placeOf(input).current, keys)) note = { kind: 'picked', count: await engine.addUpload({ current: placeOf(input).current, to: base, label, paths }) }
+        const paths = await pick(input.folder, { ...system, dir: pickDir, signal: mine.signal })
+        if (!mine.signal.aborted) {
+          log.info('pick.done', { ...about(), count: paths?.length ?? null })
+          if (paths?.length) {
+            chosen = paths.length
+            const place = placeOf(input)
+            const keys = [base, ...paths.flatMap((p) => [base + path.basename(p), `${base}${path.basename(p)}/`])]
+            if (!inManage(place.current, keys)) note = { kind: 'picked', count: await engine.addUpload({ current: place.current, to: base, label, paths }) }
+          }
+        }
       } catch (e) {
-        log.error('pick.failed', { folder: input.folder, ms: Date.now() - started, error: describeError(e) })
-        note = { kind: errorCode(e) === 'SS_NO_PICKER' ? 'no-picker' : 'pick-failed', count: 0 }
+        const code = errorCode(e)
+        if (!mine.signal.aborted) {
+          log.error(chosen === null ? 'pick.failed' : 'pick.not_started', { ...about(), count: chosen, error: describeError(e) })
+          note = { kind: chosen !== null ? 'not-started' : code === 'SS_NO_PICKER' ? 'no-picker' : code === 'SS_PICKER_NO_PATH' ? 'no-path' : code === 'SS_PICKER_DIR' ? 'cant-write' : 'pick-failed', count: 0 }
+        }
       }
-      picking = false
+      clearTimeout(waiting)
+      if (picking !== mine) return log.info('pick.replaced', about())
+      picking = null
       tellTransfers()
       if (note) orca.panels.post('transfer.note', note)
     })()
@@ -316,6 +342,7 @@ export default function activate(orca: OrcaWorkerApi): void {
     const answered = stopAgent() // 等着的命令马上得到答复；下面照样先停，不等它
     clearInterval(alive)
     clearTimeout(showing)
+    picking?.abort()
     connection.stop()
     inbox.stop()
     engine.stop()

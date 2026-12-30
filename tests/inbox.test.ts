@@ -169,6 +169,25 @@ test('整个后台：拖入、选择窗口上传、下载、交到一半重启�
   await until('传完', allDone)
   assert.equal(String(await stored('收/选中 的.txt')), 'picked')
   assert.deepEqual(o.posts.filter((p) => p.event === 'transfer.note').map((p) => p.payload), [{ kind: 'picked', count: 1 }])
+  // 选择窗口一直没有结果：再点一次能重开，前一个窗口被关掉，它的结果不算数
+  const fake = (body: string) => fs.writeFileSync(path.join(bin, 'zenity'), `#!/bin/sh\n${body}\n`, { mode: 0o755 })
+  const notes = () => o.posts.filter((p) => p.event === 'transfer.note').map((p) => (p.payload as { kind: string }).kind)
+  const logged = (ev: string) => o.logs.filter((l) => l.includes(`"${ev}"`)).length
+  const good = `echo "${picked}"`
+  const pidFile = path.join(home, 'pid')
+  fake(`echo $$ > "${pidFile}"; exec sleep 60`)
+  await o.request('transfer.pick', { rev: 1, path: '再/', folder: false })
+  await until('窗口开着', async () => (await tasks()).picking && fs.existsSync(pidFile) && fs.readFileSync(pidFile, 'utf8') !== '')
+  await o.request('transfer.pick', { rev: 1, path: '再/', folder: false })
+  assert.equal(logged('pick.still_open'), 1)
+  fake(good)
+  await o.request('transfer.pick', { rev: 1, path: '再/', folder: false, again: true })
+  await until('传上去', async () => String(await stored('再/选中 的.txt')) === 'picked')
+  await until('前一个窗口收掉', () => { try { process.kill(Number(fs.readFileSync(pidFile, 'utf8')), 0); return false } catch { return true } })
+  await until('记下换了窗口', () => logged('pick.replaced') === 1)
+  assert.deepEqual([(await tasks()).picking, notes(), logged('pick.failed')], [false, ['picked', 'picked'], 0])
+  await until('都传完', allDone)
+  await o.request('transfer.clear', { id: (await tasks()).tasks.at(-1)!.id })
   await o.request('transfer.download', { rev: 1, path: '收/', items: [{ name: '夹', folder: true }, { name: '选中 的.txt', folder: false }] })
   await until('下完', async () => (await tasks()).tasks.length === 3 && await allDone())
   assert.deepEqual(fs.readdirSync(downloads).sort(), ['夹', '选中 的.txt'])
@@ -178,8 +197,12 @@ test('整个后台：拖入、选择窗口上传、下载、交到一半重启�
   // 交到一半后台重启：不算传完，也不留暂存
   await drop(2)
   deactivate()
+  const picks = path.join(home, 'data/picker') // 上次没来得及删的选择结果，启动时清掉
+  fs.mkdirSync(picks, { recursive: true })
+  fs.writeFileSync(path.join(picks, '旧.txt'), 'OK\nEND')
   o = fakeOrca(vault)
   activate(o.orca)
+  assert.deepEqual([fs.readdirSync(picks), logged('pick.swept')], [[], 1])
   const left = (await tasks()).tasks.at(-1)!
   assert.deepEqual([left.status, left.fail?.kind], ['failed', 'unread'])
   assert.deepEqual(await o.request('transfer.retry', { id: left.id }), { ok: false })
@@ -200,6 +223,13 @@ test('整个后台：拖入、选择窗口上传、下载、交到一半重启�
   await until('状态栏恢复', () => o.status.at(-1)?.text === '')
   await o.request('transfer.pick', { rev: 2, path: '同/', folder: false })
   await until('等人选', async () => (await tasks()).conflicts === 1)
+  // 选好的时候连接已经断开：说「没能开始传」，不说窗口打不开
+  const gate = path.join(home, 'gate')
+  fake(`while [ ! -e "${gate}" ]; do sleep 0.05; done; ${good}`)
+  await o.request('transfer.pick', { rev: 2, path: '同/', folder: false })
   await o.request('conn.disconnect')
   assert.deepEqual([(await tasks()).tasks.length, vault.size], [0, 0])
+  fs.writeFileSync(gate, '')
+  await until('说一声', () => notes().at(-1) === 'not-started')
+  assert.equal(logged('pick.not_started'), 1)
 })

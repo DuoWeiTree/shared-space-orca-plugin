@@ -84,6 +84,7 @@ test('重启后不用重填；断网给出上次的内容，恢复后自动连�
 
   await wire.off()
   const old = await list()
+  assert.ok(old.ok, `${JSON.stringify(old)} ${o.logs.slice(-5).join('')}`)
   assert.deepEqual([old.ok, old.page.stale, old.page.folders], [true, true, ['资料']])
   const down = (await o.request('conn.get')).state
   assert.deepEqual([down.phase, down.rev, ['refused', 'network'].includes(down.fail.kind)], ['reconnecting', 1, true])
