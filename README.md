@@ -19,7 +19,10 @@
 
 - Orca 1.4.291 或更新。
 - 一个兼容 S3 的存储，和它的地址、存储桶、访问密钥、私有密钥。
-- **系统**：在 Linux 上用过；**Windows 和 macOS 还没有实测**。愿意帮忙试 Windows 的，见[实测步骤](docs/Windows实测.md)。
+- **系统**：
+  - Linux：用过。
+  - Windows 11：0.2.1 实测过选文件、选文件夹、拖超过 20 MB 的文件上传；0.2.0 实测过拖小文件上传、下载，之后没有再测。**断了接着传、让 AI 帮忙还没有实测**，详情和帮忙试的步骤见[Windows 实测](docs/Windows实测.md)。
+  - macOS：**还没有实测**。
 - **存储**：RustFS、Amazon S3、Cloudflare R2 都实测过，几家的不同和没测到的见[对照](docs/S3和R2对照.md)。别家没有试过。
 - **让 AI 用时**：Mac 和 Linux 上要有 `curl`。
 

@@ -124,6 +124,6 @@ Codex 从 0.176 起，默认只把技能的名字给 AI，不给说明。所以�
 
 ## 还没验证的
 
-- Windows 和 Mac 真机，包括 Windows PowerShell 5.1 和 Git Bash。脚本在 Linux 上用 `sh` 和 PowerShell 7 测过，Windows 路径只测了换算。
+- 在 Windows 和 Mac 真机上让 AI 用，包括 Windows PowerShell 5.1 和 Git Bash 里跑这些命令。Windows 11 上只在 0.2.0 试过列目录的命令：能连上插件，也得到了正确的提示，但当时还没填连接，所以真正的列目录、上传、下载都不算测过；0.2.1 之后没有再试。脚本在 Linux 上用 `sh` 和 PowerShell 7 测过，Windows 路径只测了换算。
 - 登录后的 Claude 和 Codex 自己读技能并执行命令。
 - AI 工具开着沙箱、不许访问本机端口时，命令能不能用。
