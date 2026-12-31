@@ -37,6 +37,9 @@ export type Fail = { kind: FailKind; code?: string }
 
 export type Phase = 'setup' | 'connecting' | 'connected' | 'reconnecting' | 'failed'
 
+/** 装着的插件版本，如 1.2.3；null 是后台没读到。 */
+export type Version = string | null
+
 export type ConnState = {
   /** 每换一次连接加一；面板靠它丢掉旧连接晚到的回答。 */
   rev: number
@@ -202,7 +205,7 @@ export type ManageAnswer = { ok: true } | { ok: false; fail: ManageFail }
 
 declare module 'orca' {
   interface PluginRequests {
-    'conn.get': { output: { state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null } }
+    'conn.get': { output: { version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null } }
     'conn.save': { input: ConnInput; output: SaveAnswer }
     'conn.retry': { output: ConnState }
     'conn.disconnect': { output: { state: ConnState; secretLeft: boolean } }
@@ -229,7 +232,8 @@ declare module 'orca' {
     'ui.save': { input: UiState; output: null }
   }
   interface PluginPanelEvents {
-    'conn.changed': ConnState
+    /** 带着版本：后台换了新版重新启动时，开着的面板也跟着变。 */
+    'conn.changed': ConnState & { version: Version }
     'transfer.changed': TransferState
     'manage.changed': ManageView | null
     'manage.note': ManageNote

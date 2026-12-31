@@ -1,5 +1,5 @@
 // 连接部分的画面：填写页、顶部条、提示条、修改设置的抽屉、连不上的整页说明。
-import type { ConnState, SavedConn } from '../protocol.ts'
+import type { ConnState, SavedConn, Version } from '../protocol.ts'
 import { failText } from './copy.ts'
 import { esc } from './format.ts'
 import { ICONS } from './icons.ts'
@@ -75,7 +75,18 @@ export function setupHtml(f: FormView, state: ConnState): string {
     </div>`
 }
 
-export function connBarHtml(state: ConnState, drawerOpen: boolean): string {
+/** undefined 是还没问到后台，先空着；null 是问过了但不知道。 */
+const versionHtml = (v: Version | undefined) => (v === undefined ? '' : `<span class="app-version tabular">${v === null ? 'v?' : `v${esc(v)}`}</span>`)
+
+/** 还没有连接可显示时的顶部条：插件名和版本。 */
+export const appBarHtml = (version: Version | undefined) => `
+  <header class="conn-bar">
+    <span class="conn-badge">${ICONS.cloud}</span>
+    <span class="conn-info"><span class="conn-line1"><span class="conn-name">共享空间</span>${versionHtml(version)}</span></span>
+  </header>`
+
+/** 第一行是连接的名字，所以版本跟着插件名写在副标里，不直接接在连接名后面，免得读错。 */
+export function connBarHtml(state: ConnState, drawerOpen: boolean, version: Version | undefined): string {
   const conn = state.conn!
   const fail = state.fail && state.phase !== 'connected' ? failText(state.fail, conn.bucket) : null
   const tone = state.phase === 'reconnecting' ? 'warn' : state.phase === 'failed' ? (fail?.tone ?? 'danger') : 'ok'
@@ -87,7 +98,7 @@ export function connBarHtml(state: ConnState, drawerOpen: boolean): string {
         <span class="conn-badge ${tone === 'ok' ? '' : `is-${tone}`}">${ICONS.cloud}<span class="conn-badge-dot ${tone === 'ok' ? '' : tone}"></span></span>
         <span class="conn-info">
           <span class="conn-line1"><span class="conn-name">${esc(conn.name)}</span></span>
-          ${conn.name === conn.bucket ? '' : `<span class="conn-bucket mono">${esc(conn.bucket)}</span>`}
+          <span class="conn-line2"><span class="app-name">共享空间</span>${versionHtml(version)}${conn.name === conn.bucket ? '' : `<span class="conn-bucket mono">· ${esc(conn.bucket)}</span>`}</span>
         </span>
       </button>
       <div class="conn-actions">

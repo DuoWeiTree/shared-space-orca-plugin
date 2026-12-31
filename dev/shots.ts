@@ -175,6 +175,23 @@ async function fits(name: string) {
   }
   await size(w, h)
 }
+const VERSION = `v${JSON.parse(fs.readFileSync(path.resolve(import.meta.dirname, '../orca-plugin.json'), 'utf8')).version}`
+/** 每张图上都要看得到完整的版本号：和清单一致、没被截断或挡住、对比够。 */
+async function versionSeen(name: string, want: string) {
+  const bad = await ev(`(()=>{const all=document.querySelectorAll('.app-version'),e=all[0],out=[];if(all.length!==1)return '有 '+all.length+' 处';
+    if(e.textContent!==${JSON.stringify(want)})out.push('写的是 '+e.textContent);
+    const r=e.getBoundingClientRect(),b=e.previousElementSibling,n=b.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
+    if(r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||e.scrollWidth>Math.ceil(r.width)||r.height>20)out.push('没显示全');
+    for(let p=e.parentElement;p&&p.id!=='panel';p=p.parentElement){const q=p.getBoundingClientRect();if(q.width&&r.right>q.right+0.5)out.push('超出 '+p.className)}
+    if(b.textContent!=='共享空间')out.push('前面不是插件名，是 '+b.textContent);
+    if(document.querySelector('.conn-bar').offsetHeight>52)out.push('顶部条变高了');
+    if(!hit||!e.contains(hit))out.push('被挡住');
+    if(n.right>r.left+0.5||n.width<12)out.push('和名字挤在一起');
+    const L=c=>{const v=c.match(/[\\d.]+/g).slice(0,3).map(x=>{x/=255;return x<=.03928?x/12.92:((x+.055)/1.055)**2.4});return .2126*v[0]+.7152*v[1]+.0722*v[2]};
+    const [x,y]=[L(getComputedStyle(e).color),L(getComputedStyle(document.querySelector('.conn-bar')).backgroundColor)].sort((a,b)=>b-a);if((x+.05)/(y+.05)<4.5)out.push('对比不够 '+((x+.05)/(y+.05)).toFixed(2));
+    return out.join('；')})()`)
+  expect(bad === '', `${name} 宽 ${width} 高 ${tall} 版本号：${bad}`)
+}
 /** 底部提示不能盖住卡片、确认条、传输条和底部一行的字；没地方放就要收起来。 */
 async function toastClear(name: string) {
   const hit = await ev(`(()=>{const t=document.getElementById('toast');if(!t.classList.contains('show')||t.classList.contains('held'))return '';const a=t.getBoundingClientRect();
@@ -183,7 +200,7 @@ async function toastClear(name: string) {
       if(r.height&&a.left<r.right&&a.right>r.left&&a.top<r.bottom-0.5&&a.bottom>r.top+0.5)return e.id||e.className}return ''})()`)
   expect(hit === '', `${name} 宽 ${width} 高 ${tall} 底部提示盖住了：${hit}`)
 }
-async function shot(name: string, o: { widths?: number[]; dark?: boolean; fit?: boolean } = {}) {
+async function shot(name: string, o: { widths?: number[]; dark?: boolean; fit?: boolean; version?: string } = {}) {
   const w = width
   for (const x of o.widths ?? [349]) {
     if (x !== width) await size(x)
@@ -191,6 +208,7 @@ async function shot(name: string, o: { widths?: number[]; dark?: boolean; fit?: 
       await theme(t)
       await sleep(260)
       await toastClear(name)
+      await versionSeen(name, o.version ?? VERSION)
       const { data } = await b.send('Page.captureScreenshot', { format: 'png' })
       fs.writeFileSync(path.join(OUT, `${name}-${x}-${t}.png`), Buffer.from(data, 'base64'))
     }
@@ -328,7 +346,7 @@ async function part1() {
   // 中文输入法：选字期间不筛选，也不重画输入框
   await ev(`(()=>{window.__box=document.getElementById('filterInput');__box.focus()})()`)
   await b.send('Input.imeSetComposition', { text: 'tu', selectionStart: 2, selectionEnd: 2 })
-  await ev(`orca.plugin.request('conn.get').then(a=>__emit('conn.changed',a.state))`)
+  await ev(`orca.plugin.request('conn.get').then(a=>__emit('conn.changed',{...a.state,version:a.version}))`)
   expect(await ev(text('说明.docx')), '拼音还没选字时不筛选')
   await b.send('Input.insertText', { text: '图' })
   await sleep(80)
@@ -450,7 +468,7 @@ async function part2() {
   await b.send('Page.addScriptToEvaluateOnNewDocument', { source: `Object.defineProperty(window,'__fault',{set(){},get:()=>async()=>{throw Object.assign(new Error('x'),{code:'unavailable'})}})` })
   await open()
   await until('后台没启动', text('后台没有启动'))
-  await shot('38-后台没启动', { dark: false })
+  await shot('38-后台没启动', { widths: WIDTHS, version: 'v?' })
 }
 
 async function part3() {
@@ -922,7 +940,7 @@ async function part7() {
   // 输入法选字时，列表刷新不能打断
   await ev(`(()=>{const e=document.getElementById('editInput');e.focus();e.select();window.__box=e})()`)
   await b.send('Input.imeSetComposition', { text: 'ziliao', selectionStart: 6, selectionEnd: 6 })
-  await ev(`orca.plugin.request('conn.get').then(a=>{__emit('conn.changed',a.state);__emit('transfer.changed',a.transfers)})`)
+  await ev(`orca.plugin.request('conn.get').then(a=>{__emit('conn.changed',{...a.state,version:a.version});__emit('transfer.changed',a.transfers)})`)
   await b.send('Input.insertText', { text: '新 资料' })
   expect(await ev(`__box===document.getElementById('editInput') && __box.value==='新 资料'`), '输入法选字没有被打断')
   await key('Enter')
@@ -948,7 +966,7 @@ async function part7() {
   expect(await ev(`(()=>{const e=document.activeElement;return e.id==='editInput'&&e.value==='说明.docx'&&e.selectionStart===0&&e.selectionEnd===2})()`), 'F2：只选中扩展名前面的')
   await shot('63-重命名', { widths: WIDTHS })
   await b.send('Input.insertText', { text: '说明 新版' })
-  await ev(`orca.plugin.request('conn.get').then(a=>__emit('conn.changed',a.state))`)
+  await ev(`orca.plugin.request('conn.get').then(a=>__emit('conn.changed',{...a.state,version:a.version}))`)
   await key('Enter')
   await until('改好', row('说明 新版.docx'))
   await until('提示', text('已重命名为「说明 新版.docx」'))

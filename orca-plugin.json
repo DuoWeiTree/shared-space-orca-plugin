@@ -2,7 +2,7 @@
   "manifestVersion": 2,
   "id": "shared-space",
   "name": "共享空间",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "在 Orca 里浏览共享空间的文件。支持 RustFS、Amazon S3、Cloudflare R2 等兼容 S3 的存储。",
   "license": "MIT",
   "repository": "https://github.com/DuoWeiTree/shared-space-orca-plugin",

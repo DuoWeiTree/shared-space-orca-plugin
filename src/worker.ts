@@ -19,6 +19,7 @@ import { pick, sweepPicks } from './worker/system/picker.ts'
 import { failed, run } from './worker/system/run.ts'
 import { createEngine, type Current } from './worker/transfer/engine.ts'
 import { createInbox } from './worker/transfer/inbox.ts'
+import { readVersion } from './worker/version.ts'
 
 const PAGE = 1000
 /** 回给面板的一条消息最多 1 MiB，留点余量。 */
@@ -42,7 +43,8 @@ let stop: (() => Promise<void>) | null = null
 export default function activate(orca: OrcaWorkerApi): void {
   const dataDir = process.env.SHARED_SPACE_ORCA_HOME || path.join(os.homedir(), '.shared-space-orca')
   const log = createLog({ dir: path.join(dataDir, 'logs'), echo: (line) => orca.log(line) })
-  log.info('worker.start', { pid: process.pid, node: process.versions.node, bun: process.versions.bun, platform: `${os.platform()} ${os.release()}`, dataDir, granted: orca.grantedCapabilities })
+  const version = readVersion(log) // 启动时读一次：更新换了文件，也还是正在跑的这一版
+  log.info('worker.start', { version, pid: process.pid, node: process.versions.node, bun: process.versions.bun, platform: `${os.platform()} ${os.release()}`, dataDir, granted: orca.grantedCapabilities })
 
   // ---------- 代理 ----------
   let proxyCache: { at: number; settings: Promise<ProxySettings> } | null = null
@@ -120,7 +122,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const connection = createConnection({
     log, config, makeS3,
     onChange: (state) => {
-      orca.panels.post('conn.changed', state)
+      orca.panels.post('conn.changed', { ...state, version })
       showStatus()
       const fresh = state.phase === 'connected' && (phase !== 'connected' || rev !== state.rev)
       phase = state.phase
@@ -185,7 +187,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     })
 
-  handle('conn.get', () => ({ state: connection.state(), ui, transfers: transfers(), manage: manager.state() }))
+  handle('conn.get', () => ({ version, state: connection.state(), ui, transfers: transfers(), manage: manager.state() }))
   handle('conn.save', (input) => connection.save(input))
   handle('conn.retry', () => {
     proxyCache = null

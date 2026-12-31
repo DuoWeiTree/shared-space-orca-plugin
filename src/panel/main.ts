@@ -1,14 +1,14 @@
 // 面板入口：保存画面状态、和后台说话、处理点击和键盘。画面怎么写在 view-*.ts 里。
 // 连接和界面状态的真身在后台；页面随时可能被 Orca 换掉，重开时照后台的状态接着画。
 import { createBatch } from '../batch.ts'
-import type { ConnInput, ConnState, Fail, FailKind, ListAnswer, ListPage, ManageAnswer, ManageFail, ManageNote, ManageView, Named, SavedConn, SortBy, TransferState, UiState } from '../protocol.ts'
+import type { ConnInput, ConnState, Fail, FailKind, ListAnswer, ListPage, ManageAnswer, ManageFail, ManageNote, ManageView, Named, SavedConn, SortBy, TransferState, UiState, Version } from '../protocol.ts'
 import { failText, manageFailText } from './copy.ts'
 import { handOver, look } from './drop.ts'
 import { childPath, copyPathOf, count, crumbsOf, kindOf, parentPath, shownName } from './format.ts'
 import { ICONS } from './icons.ts'
 import { buildView, needsAll, newFolder, pickKey, splitItems, topOf, windowOf, type Row, type Rows } from './list-model.ts'
 import { createRequests } from './rpc.ts'
-import { connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, stateCard, type FormView } from './view-conn.ts'
+import { appBarHtml, connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, stateCard, type FormView } from './view-conn.ts'
 import { changingText, manageHtml, subject } from './view-manage.ts'
 import { bigHtml, conflictHtml, dockHtml, nameOf, overlayHtml, type Big } from './view-transfer.ts'
 import { brokenHtml, colHeadHtml, crumbsHtml, deniedHtml, editRowHtml, emptyHtml, noMatchHtml, rowHtml, selectBarHtml, skeletonHtml, sortLabel, summaryHtml, UPLOAD_TIP } from './view-files.ts'
@@ -30,6 +30,8 @@ const freshUi = (): UiState => ({ path: '', sortBy: 'name', sortDir: 'asc', filt
 
 // ---------- 状态 ----------
 let state: ConnState | null = null
+/** 后台说的版本。还没问到是 undefined，不知道是 null。 */
+let version: Version | undefined
 let ui = freshUi()
 let workerDown = false
 /** 没起名字时后台拿桶名当名字；填写时要还原成空，不然换了桶还叫旧名字。 */
@@ -139,7 +141,7 @@ function screen(): Screen {
 function render(): void {
   const s = screen()
   const withBar = s === 'shell' || s === 'files'
-  paint($('conn'), withBar ? connBarHtml(state!, drawer) : '')
+  paint($('conn'), withBar ? connBarHtml(state!, drawer, version) : appBarHtml(version))
   paint($('notices'), withBar ? noticesHtml(state!, ui.keyNoticeSeen, retrying, denied) : '')
   if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage)))
   else paint($('drawer'), '')
@@ -433,12 +435,14 @@ const sortBy = (k: SortBy) => arrange(ui.sortBy === k ? { sortDir: ui.sortDir ==
 async function refreshState(): Promise<void> {
   try {
     const got = await request('conn.get')
+    version = got.version
     applyTransfers(got.transfers)
     applyState(got.state)
     applyManage(got.manage)
   } catch (e) {
     log('问不到连接状态', e)
     workerDown = true
+    version = null // 后台没了，不拿以前的版本顶上
     render()
   }
 }
@@ -448,6 +452,7 @@ async function boot(): Promise<void> {
   render()
   try {
     const got = await request('conn.get')
+    version = got.version
     ui = got.ui
     const { draft } = ui
     if (draft) form = newForm(draft)
@@ -461,6 +466,7 @@ async function boot(): Promise<void> {
   } catch (e) {
     log('后台没有回应', e)
     workerDown = true
+    version = null // 后台没了，不拿以前的版本顶上
     render()
   }
 }
@@ -1237,7 +1243,7 @@ new ResizeObserver(() => {
 }).observe(panel)
 
 // ---------- 开始 ----------
-plugin.on('conn.changed', applyState)
+plugin.on('conn.changed', ({ version: v, ...next }) => { version = v; applyState(next) })
 plugin.on('transfer.changed', (s) => applyTransfers(s))
 plugin.on('manage.changed', applyManage)
 plugin.on('manage.note', noteManage)

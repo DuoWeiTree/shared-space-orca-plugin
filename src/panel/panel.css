@@ -520,13 +520,37 @@ select:focus-visible {
   text-overflow: ellipsis;
 }
 
-.conn-bucket {
-  font-size: 11px;
+.conn-line2 {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  font-size: var(--text-xs);
   color: var(--text-muted);
+  line-height: 1.2;
+}
+
+.app-name {
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.2;
+}
+
+.app-version {
+  font-size: var(--text-xs);
+  color: var(--text-muted);
+  white-space: nowrap;
+  flex-shrink: 0;
+}
+
+.conn-trigger:hover .conn-line2, .conn-trigger:hover .conn-line2 .app-version { color: var(--text-secondary); }
+
+.conn-bucket {
+  flex-shrink: 1000; /* 不够宽时先缩它，再缩插件名，版本号不缩 */
+  min-width: 0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .conn-actions {
@@ -1735,6 +1759,8 @@ html[data-theme="dark"] .file-row.is-selected {
   .conn-bar { padding: 7px 8px; gap: 6px; min-height: 42px; }
   .conn-badge { width: 24px; height: 24px; border-radius: 6px; }
   .conn-bucket { display: none; }
+  .conn-trigger { gap: 5px; }
+  .conn-line2 { gap: 3px; }
   .notice-strip { padding: 6px 8px; font-size: 11.5px; }
   .file-toolbar { padding: 6px 8px; gap: 5px; }
   .crumbs-full { display: none; }
