@@ -4,7 +4,7 @@ English | [简体中文](README.zh-CN.md)
 
 Browse, upload and download your team's files inside Orca. The files stay in your own S3-compatible storage.
 
-![Shared Space: S3 storage in Orca, drag and drop to upload](assets/store/cover.webp)
+![Shared Space: S3-compatible storage in Orca, drag and drop to upload](assets/store/cover.webp)
 
 The interface is in Chinese. The pictures use made-up data.
 
