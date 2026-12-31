@@ -24,6 +24,8 @@ export function createLanguage(o: { dir: string; log: Log; system: () => string;
   } catch (e) {
     if (errorCode(e) !== 'ENOENT') log.warn('language.unreadable', { file, error: describeError(e) })
   }
+  /** 文件里现在记着的。没存成就和上面两个不一样，下次还要再存。 */
+  let kept = { language, locale }
   // 以前的版本只有中文。装过旧版、升级后还没开过面板的，先照旧用中文，不突然变成英文。
   const upgraded = locale === null && !fs.existsSync(file) && fs.existsSync(path.join(o.dir, 'config.json'))
   const first = upgraded ? 'zh-CN' : o.system()
@@ -35,34 +37,41 @@ export function createLanguage(o: { dir: string; log: Log; system: () => string;
   }
   apply('start')
 
-  const save = (): boolean => {
+  const saved = () => kept.language === language
+  const save = () => {
     try {
       fs.mkdirSync(o.dir, { recursive: true, mode: 0o700 })
       const temp = `${file}.${process.pid}.tmp`
       fs.writeFileSync(temp, JSON.stringify({ language, locale }, null, 2), { mode: 0o600 })
       fs.renameSync(temp, file)
-      return true
+      kept = { language, locale }
     } catch (e) {
       log.error('language.not_saved', { file, language, error: describeError(e) })
-      return false
     }
   }
   const change = (next: { language?: unknown; locale?: unknown }, why: string): boolean => {
     const to = isLanguage(next.language) ? next.language : language
     const at = typeof next.locale === 'string' && next.locale !== '' ? next.locale.slice(0, 40) : locale
-    if (to === language && at === locale) return true
-    language = to
-    locale = at
-    apply(why)
-    const saved = save()
-    o.onChange()
-    return saved
+    const same = to === language && at === locale
+    if (same && kept.language === language && kept.locale === locale) return true
+    const before = saved()
+    if (!same) {
+      language = to
+      locale = at
+      apply(why)
+    }
+    save()
+    if (same) log.info('language.save_again', { why, language, saved: saved() })
+    if (!same || saved() !== before) o.onChange()
+    return saved()
   }
   return {
     get: () => language,
+    /** 选的这种语言记下来了没有。 */
+    saved,
     /** 面板说 Orca 现在用什么语言。 */
     report: (now: unknown) => { change({ locale: now }, 'panel') },
-    /** 人选的。没记下来就返回 false，这次照样生效。 */
+    /** 人选的。没记下来就返回 false，这次照样生效；再选一次同样的会再存。 */
     set: (next: unknown, now: unknown) => change({ language: next, locale: now }, 'chosen')
   }
 }

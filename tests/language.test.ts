@@ -108,6 +108,12 @@ test('手动选的马上生效并记住；乱写的不认；写不进去照样�
   assert.equal(a.set('zh', 'zh-CN'), false)
   assert.equal(T.app, '共享空间')
   assert.ok(s.logs.some((l) => l.includes('language.not_saved')))
+  // 再选同一个就是重试：还写不进去照样说，能写了就记下来。
+  const n = s.changes()
+  assert.deepEqual([a.saved(), a.set('zh', 'zh-CN'), s.changes()], [false, false, n])
+  fs.rmSync(s.file, { recursive: true })
+  assert.deepEqual([a.set('zh', 'zh-CN'), a.saved(), s.changes()], [true, true, n + 1])
+  assert.equal(s.make().get(), 'zh')
   s.done()
 })
 
@@ -125,6 +131,12 @@ test('从只有中文的旧版升级：面板还没开过时照旧是中文，�
   assert.equal(b.make('en-US').get(), 'auto')
   assert.ok(b.logs.some((l) => l.includes('language.unreadable')))
   b.done()
+})
+
+test('传输进度说的是还剩几个，删除失败说几项，中英是同一个数', () => {
+  assert.deepEqual([zh.transfer.running(1, 5), en.transfer.running(1, 5)], ['还剩 1 项，共 5 项', '1 of 5 left'])
+  assert.deepEqual([zh.manage.not.deleteMany('3'), en.manage.not.deleteMany('3')], ['这 3 项没有删除', "Couldn't delete 3 items"])
+  assert.deepEqual([zh.manage.cant.deleteMany('3'), en.manage.cant.deleteMany('3')], ['没有权限：无法删除这 3 项', "No access: can't delete 3 items"])
 })
 
 test('同一个状态、同一个错误，换了语言再取就是另一种', () => {

@@ -134,7 +134,7 @@ export const en: typeof zh = {
     disconnected: 'Disconnected', secretLeft: 'Disconnected, but the key couldn\'t be deleted from this computer. Try again or contact whoever runs this', cantDisconnect: 'Couldn\'t disconnect. Try again'
   },
 
-  language: { notSaved: 'Language changed, but not saved: can\'t write to the plugin\'s data folder' },
+  language: { notSaved: 'Language changed, but not saved: can\'t write to the plugin\'s data folder', retry: 'Not saved. Click it again to retry', saved: 'Language saved' },
 
   files: {
     region: 'Files', list: 'File list', path: 'Current path', filter: 'Filter this folder', filterHint: 'Filter this folder…', sort: 'Sort by',
@@ -170,7 +170,7 @@ export const en: typeof zh = {
     asking: (n) => `${s(n, 'name conflict')}`,
     needKey: (n) => `${n} waiting for key`,
     offline: (n) => `${n} paused, offline`,
-    running: (left, all) => `Transferring ${left} of ${all}`,
+    running: (left, all) => `${left} of ${all} left`,
     done: (n) => `${n} done`,
     denied: (n) => `${n} without access`, failed: (n) => `${n} failed`,
     withDone: (text, n) => `${text} · ${n} done`,
@@ -243,11 +243,11 @@ export const en: typeof zh = {
     denied: 'No access',
     not: {
       rename: (name) => `Couldn\'t rename "${name}"`, mkdir: (name) => `Couldn\'t create "${name}"`, delete: (name) => `Couldn\'t delete "${name}"`,
-      deleteMany: (n) => `Couldn\'t delete the ${n} selected`, act: 'Couldn\'t do that'
+      deleteMany: (n) => `Couldn\'t delete ${s(n, 'item')}`, act: 'Couldn\'t do that'
     },
     cant: {
       rename: (name) => `No access: can\'t rename "${name}"`, mkdir: (name) => `No access: can\'t create "${name}"`, delete: (name) => `No access: can\'t delete "${name}"`,
-      deleteMany: (n) => `No access: can\'t delete the ${n} selected`, act: 'No access: can\'t do that'
+      deleteMany: (n) => `No access: can\'t delete ${s(n, 'item')}`, act: 'No access: can\'t do that'
     },
     exists: (name) => `"${name}" already exists. Choose another name`, created: (name) => `Folder "${name}" created`,
     tooMany: 'Too many selected. Delete them in smaller groups',

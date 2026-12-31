@@ -73,11 +73,12 @@ export function skillHtml(s: SkillState, busy: boolean): string {
     </section>`
 }
 
-/** 界面语言。点了马上生效，和「保存并生效」无关。 */
-export const languageHtml = (language: Language) => `
+/** 界面语言。点了马上生效，和「保存并生效」无关。没存上时说一声，再点一次会重试。 */
+export const languageHtml = (language: Language, saved: boolean) => `
   <div class="lang-row" role="radiogroup" aria-label="${LANGUAGE_ROW.label}">
     <span class="lang-title">${LANGUAGE_ROW.label}</span>
     <div class="lang-options">${LANGUAGE_ROW.options.map(([value, text]) => `<button type="button" class="lang-option" id="lang-${value}" role="radio" aria-checked="${value === language}" tabindex="${value === language ? 0 : -1}" data-act="set-language" data-language="${value}">${text}</button>`).join('')}</div>
+    ${saved ? '' : `<p class="lang-fail" role="alert">${T.language.retry}</p>`}
   </div>`
 
 export function setupHtml(f: FormView, state: ConnState, skill: string, language: string): string {

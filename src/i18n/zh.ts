@@ -138,7 +138,7 @@ export const zh = {
     disconnected: '已断开连接', secretLeft: '已断开，但密钥没能从这台电脑上删掉，请再试一次或联系管理的人', cantDisconnect: '没能断开，请再试一次'
   },
 
-  language: { notSaved: '语言已经换了，但没记下来：插件的数据文件夹写不进去' },
+  language: { notSaved: '语言已经换了，但没记下来：插件的数据文件夹写不进去', retry: '没有存上，再点一次可以重试', saved: '语言已经存上' },
 
   files: {
     region: '文件', list: '文件列表', path: '当前路径', filter: '筛选当前文件夹', filterHint: '筛选当前文件夹…', sort: '排序方式',
@@ -174,7 +174,7 @@ export const zh = {
     asking: (n: number) => `${n} 个重名文件等你选`,
     needKey: (n: number) => `${n} 项等重新填写密钥`,
     offline: (n: number) => `${n} 项等网络恢复后接着传`,
-    running: (left: number, all: number) => `正在传输 ${left} / ${all}`,
+    running: (left: number, all: number) => `还剩 ${left} 项，共 ${all} 项`,
     done: (n: number) => `已完成 ${n} 项`,
     denied: (n: number) => `${n} 项没有权限`, failed: (n: number) => `${n} 项传输失败`,
     withDone: (text: string, n: number) => `${text} · ${n} 完成`,
@@ -248,11 +248,11 @@ export const zh = {
     /** 没做成的那件事。说原因时用前一种，没有权限时用后一种。 */
     not: {
       rename: (name: string) => `没有重命名「${name}」`, mkdir: (name: string) => `没有新建文件夹「${name}」`, delete: (name: string) => `没有删除「${name}」`,
-      deleteMany: (n: string) => `没有删除已选的 ${n} 项`, act: '没有做'
+      deleteMany: (n: string) => `这 ${n} 项没有删除`, act: '没有做'
     },
     cant: {
       rename: (name: string) => `没有权限：无法重命名「${name}」`, mkdir: (name: string) => `没有权限：无法新建文件夹「${name}」`, delete: (name: string) => `没有权限：无法删除「${name}」`,
-      deleteMany: (n: string) => `没有权限：无法删除已选的 ${n} 项`, act: '没有权限：无法做'
+      deleteMany: (n: string) => `没有权限：无法删除这 ${n} 项`, act: '没有权限：无法做'
     },
     exists: (name: string) => `已经有「${name}」了，请换个名字`, created: (name: string) => `已新建文件夹「${name}」`,
     tooMany: '一次选得太多了，请分几次删',

@@ -35,6 +35,8 @@ let state: ConnState | null = null
 let version: Version | undefined
 let skill: SkillState | null = null
 let language: Language = 'auto'
+/** 选的语言记下来了没有。没记下来时那一行下面有提示，再点一次会重试。 */
+let languageSaved = true
 let skillBusy = false
 let ui = freshUi()
 let workerDown = false
@@ -147,13 +149,13 @@ function render(): void {
   const withBar = s === 'shell' || s === 'files'
   paint($('conn'), withBar ? connBarHtml(state!, drawer, version) : appBarHtml(version))
   paint($('notices'), withBar ? noticesHtml(state!, ui.keyNoticeSeen, retrying, denied, state!.phase === 'connected' && skill?.install === null && !drawer) : '')
-  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage), skill ? skillHtml(skill, skillBusy) : '', languageHtml(language)))
+  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage), skill ? skillHtml(skill, skillBusy) : '', languageHtml(language, languageSaved)))
   else paint($('drawer'), '')
 
   show('full', s !== 'files')
   show('files', s === 'files')
   $('full').className = s === 'setup' ? 'setup-scroll' : 'state-stage'
-  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!, skill && (skill.install || skillStuck(skill)) ? skillHtml(skill, skillBusy) : '', languageHtml(language))) // 断开以后也要能移除
+  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!, skill && (skill.install || skillStuck(skill)) ? skillHtml(skill, skillBusy) : '', languageHtml(language, languageSaved))) // 断开以后也要能移除
   else if (s === 'shell') paint($('full'), shellHtml(state!, retrying))
   else if (s === 'boot') paint($('full'), '<div class="state-card"><span class="spinner"></span></div>')
   else if (s === 'down') paint($('full'), stateCard(ICONS.alertLg, 'warn', T.conn.down, T.conn.downDesc, `<button type="button" class="btn btn-primary btn-sm" data-act="boot">${T.btn.retry}</button>`))
@@ -462,16 +464,26 @@ function checkLocale(): void {
 document.addEventListener('visibilitychange', checkLocale)
 window.addEventListener('focus', checkLocale)
 async function setLanguage(next: Language): Promise<void> {
-  if (next === language) return
+  if (next === language && languageSaved) return
+  const again = next === language
   toast.classList.remove('show') // 还是上一种语言写的
   useLanguage(next)
+  languageSaved = true
   render()
+  let saved = false
+  let problem = () => T.language.notSaved
   try {
-    if (!(await request('language.set', { language: next, locale: localeOf() })).saved) say(T.language.notSaved, 5_000)
+    saved = (await request('language.set', { language: next, locale: localeOf() })).saved
   } catch (e) {
     log('语言没记下来', e)
-    say(T.noAnswer)
+    problem = () => T.noAnswer
   }
+  if (next !== language) return // 等回话时又换了别的，以后面那次为准
+  languageSaved = saved
+  if (!saved) say(problem(), 5_000)
+  else if (again) say(T.language.saved)
+  render()
+  document.querySelector('.lang-fail')?.scrollIntoView({ block: 'nearest' }) // 面板矮的时候别被下面的按钮挡住
 }
 
 async function refreshState(): Promise<void> {
@@ -480,6 +492,7 @@ async function refreshState(): Promise<void> {
     version = got.version
     skill = got.skill
     useLanguage(got.language)
+    languageSaved = got.languageSaved
     applyTransfers(got.transfers)
     applyState(got.state)
     applyManage(got.manage)
@@ -499,6 +512,7 @@ async function boot(): Promise<void> {
     version = got.version
     skill = got.skill
     useLanguage(got.language)
+    languageSaved = got.languageSaved
     ui = got.ui
     const { draft } = ui
     if (draft) form = newForm(draft)
@@ -945,7 +959,7 @@ function noteManage(n: ManageNote): void {
   if (manage && manage.kind === n.op) manage = null
   const what = () => subject(n)
   if (n.kind === 'failed') {
-    refuse(n.fail!, (how) => (n.op === 'rename' ? T.manage[how].rename(what()) : T.manage[how].delete(what())))
+    refuse(n.fail!, (how) => (n.op === 'rename' ? T.manage[how].rename(what()) : n.count > 1 ? T.manage[how].deleteMany(count(n.count)) : T.manage[how].delete(what())))
     if (n.fail!.kind === 'gone' && dir.path === n.path) void load(ui.path, true)
     return
   }
@@ -1317,7 +1331,7 @@ plugin.on('conn.changed', ({ version: v, ...next }) => { version = v; applyState
 plugin.on('transfer.changed', (s) => applyTransfers(s))
 plugin.on('manage.changed', applyManage)
 plugin.on('manage.note', noteManage)
-plugin.on('language.changed', (next) => { useLanguage(next); render() })
+plugin.on('language.changed', (next) => { useLanguage(next.language); languageSaved = next.saved; render() })
 plugin.on('skill.changed', (s) => { skill = s; render() })
 plugin.on('transfer.note', ({ kind, count: n }) => {
   if (kind === 'in-manage') return say(T.transfer.noteInManage, 4_000)

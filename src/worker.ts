@@ -50,7 +50,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   const language = createLanguage({
     dir: dataDir, log, system: () => systemLocale(process.env, process.platform),
-    onChange: () => { orca.panels.post('language.changed', language.get()); showStatus() }
+    onChange: () => { orca.panels.post('language.changed', { language: language.get(), saved: language.saved() }); showStatus() }
   })
 
   // ---------- 代理 ----------
@@ -196,7 +196,7 @@ export default function activate(orca: OrcaWorkerApi): void {
 
   handle('conn.get', (input) => {
     language.report(input?.locale)
-    return { language: language.get(), version, state: connection.state(), ui, transfers: transfers(), manage: manager.state(), skill: skill.state() }
+    return { language: language.get(), languageSaved: language.saved(), version, state: connection.state(), ui, transfers: transfers(), manage: manager.state(), skill: skill.state() }
   })
   handle('language.set', (input) => ({ saved: language.set(input.language, input.locale) }))
   handle('conn.save', (input) => connection.save(input))

@@ -170,13 +170,13 @@ async function fits(name: string) {
   const was = await ev(`document.documentElement.lang`)
   if (was === 'en') return
   await ev(`(()=>{const e=document.activeElement;window.__had=e.id?'#'+e.id:e.dataset?.how?'[data-act="'+e.dataset.act+'"][data-how="'+e.dataset.how+'"]':null})()`)
-  await ev(`window.__emit('language.changed','en')`)
+  await ev(`(()=>{const on=document.querySelector('.lang-option[aria-checked="true"]');window.__lang={language:on?on.dataset.language:'auto',saved:!document.querySelector('.lang-fail')};window.__emit('language.changed',{language:'en',saved:window.__lang.saved})})()`)
   await sleep(60)
   await fitsIn(name, '英文 ')
   const { data } = await b.send('Page.captureScreenshot', { format: 'png' })
   fs.mkdirSync(path.join(OUT, 'en'), { recursive: true })
   fs.writeFileSync(path.join(OUT, 'en', `${name}-${width}.png`), Buffer.from(data, 'base64'))
-  await ev(`(window.__emit('language.changed','auto'),window.__had&&document.querySelector(window.__had)?.focus({preventScroll:true}))`)
+  await ev(`(window.__emit('language.changed',window.__lang),window.__had&&document.querySelector(window.__had)?.focus({preventScroll:true}))`)
   await sleep(60)
 }
 async function fitsIn(name: string, lang: string) {
@@ -1301,7 +1301,7 @@ async function part13() {
   const openIn = async (locale: string) => { await b.send('Page.navigate', { url: `${app.url}?locale=${locale}` }); await sleep(400) }
   /** 除了「语言」那一行，画面、提示和读屏的字里都不能剩中文。 */
   const noHan = async (where: string) => {
-    const left = await ev(`(()=>{const out=[];for(const e of document.querySelectorAll('#panel,#panel *')){if(e.closest('.lang-row'))continue;
+    const left = await ev(`(()=>{const out=[];for(const e of document.querySelectorAll('#panel,#panel *')){if(e.closest('.lang-row,#tooltip:not(.show),#toast:not(.show)'))continue;
       for(const s of [...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue),e.getAttribute('aria-label'),e.dataset.tip,e.getAttribute('placeholder')])if(s&&/[\\u3000-\\u303f\\u4e00-\\u9fff\\uff00-\\uffef]/.test(s))out.push(s.trim())}return [...new Set(out)].slice(0,5).join('；')})()`)
     expect(left === '', `${where} 还剩中文：${left}`)
   }
@@ -1361,6 +1361,34 @@ async function part13() {
   await sleep(1200)
   expect(saved().language === 'en' && saved().locale === 'zh-CN', `记的是 ${JSON.stringify(saved())}`)
   expect(app.fake().status.at(-1)?.tooltip === `Shared Space: Connected to "${E}"`, '手动换了，状态栏马上跟着变')
+  // 存不进去：那一行下面一直有提示，再点同一个会重试；能存了就记下来，提示没了。
+  const file = path.join(home, 'language.json')
+  await click('#lang-zh')
+  await until('先存着中文', text('访问密钥'))
+  await sleep(300)
+  expect(saved().language === 'zh', '先存着中文')
+  fs.rmSync(file)
+  fs.mkdirSync(path.join(file, 'x'), { recursive: true })
+  await click('#lang-auto')
+  await until('没存上有提示', `${chosen}==='auto' && document.querySelector('.lang-fail')?.textContent.includes('没有存上')`)
+  await shot('118-语言没存上', { widths: WIDTHS })
+  await click('#lang-en')
+  await until('英文的没存上', `document.querySelector('.lang-fail')?.textContent.includes('Not saved') && ${text('Language changed, but not saved')}`)
+  await noHan('没存上')
+  await sleep(200)
+  expect(await ev(`document.querySelector('.lang-fail').getBoundingClientRect().bottom<=document.querySelector('.conn-drawer-foot').getBoundingClientRect().top+1`), '没存上的提示没被按钮挡住')
+  await shot('119-英文语言没存上', { widths: WIDTHS })
+  await click('#lang-en')
+  await sleep(400)
+  expect(await ev(`!!document.querySelector('.lang-fail')`), '还是存不进去，提示还在')
+  await openIn('zh-CN')
+  await until('重开面板', text('Price list.xlsx') + `||${text('plan.txt')}`)
+  if (!await ev(`!!document.querySelector('.conn-drawer')`)) await click('.conn-actions [data-act="toggle-drawer"]')
+  await until('重开面板还说没存上', `document.querySelector('.lang-fail')?.textContent.includes('Not saved')`)
+  fs.rmSync(file, { recursive: true })
+  await click('#lang-en')
+  await until('重试存上了', `!document.querySelector('.lang-fail') && ${chosen}==='en' && ${text('Language saved')}`)
+  expect(saved().language === 'en', '重试以后真的记下来了')
   app.restart()
   await sleep(1500)
   expect(app.fake().status.at(-1)?.tooltip === `Shared Space: Connected to "${E}"`, '后台重启后、面板没重开，状态栏还是英文')

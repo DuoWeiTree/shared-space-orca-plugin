@@ -222,7 +222,7 @@ export type ManageAnswer = { ok: true } | { ok: false; fail: ManageFail }
 declare module 'orca' {
   interface PluginRequests {
     /** 面板打开时顺便说一声 Orca 现在用什么语言，状态栏和选择窗口跟着用。 */
-    'conn.get': { input: { locale: string }; output: { language: Language; version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null; skill: SkillState } }
+    'conn.get': { input: { locale: string }; output: { language: Language; languageSaved: boolean; version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null; skill: SkillState } }
     /** 换界面语言，马上生效。saved 是有没有记下来。 */
     'language.set': { input: { language: Language; locale: string }; output: { saved: boolean } }
     /** 装上或移除 AI 技能，马上生效。 */
@@ -257,7 +257,7 @@ declare module 'orca' {
     'conn.changed': ConnState & { version: Version }
     'transfer.changed': TransferState
     'skill.changed': SkillState
-    'language.changed': Language
+    'language.changed': { language: Language; saved: boolean }
     'manage.changed': ManageView | null
     'manage.note': ManageNote
     /** 选择窗口打不开之类，说一句就行的事。cant-write：插件的数据文件夹写不了；no-path：点了确定但没有本机路径；not-started：选好了但没能开始传。 */
