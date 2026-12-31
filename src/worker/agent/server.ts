@@ -5,6 +5,7 @@ import fs from 'node:fs'
 import http from 'node:http'
 import type { AddressInfo, Socket } from 'node:net'
 import path from 'node:path'
+import { T } from '../../i18n/index.ts'
 import { describeError, type Log } from '../log.ts'
 
 const BODY_LIMIT = 64 * 1024
@@ -34,7 +35,7 @@ export function serveAgent(o: { dir: string; log: Log; run: (args: string[], sig
   const waiting = new Set<() => void>()
 
   const say = (res: http.ServerResponse, status: number, text: string) => { res.writeHead(status, { 'content-type': 'text/plain; charset=utf-8', connection: 'close' }).end(text) }
-  const refuse = (req: http.IncomingMessage, res: http.ServerResponse, status: number, why: string, text = '不接受这个请求') => {
+  const refuse = (req: http.IncomingMessage, res: http.ServerResponse, status: number, why: string, text = T.agent.refused) => {
     log.warn('agent.refused', { status, why, method: req.method, from: req.socket.remoteAddress })
     say(res, status, text)
     req.resume()
@@ -44,7 +45,7 @@ export function serveAgent(o: { dir: string; log: Log; run: (args: string[], sig
     if (req.headers.host !== host) return refuse(req, res, 401, 'host')
     if (!timingSafeEqual(digest(req.headers.authorization ?? ''), digest(`Bearer ${pass}`))) return refuse(req, res, 401, 'pass')
     if (req.method !== 'POST') return refuse(req, res, 405, 'method')
-    if (active >= limit) return refuse(req, res, 429, 'busy', `同时进行的命令太多（最多 ${limit} 条），这一条没有执行。等前面的结束再试`)
+    if (active >= limit) return refuse(req, res, 429, 'busy', T.agent.busy(limit))
     active++
     const halt = new AbortController()
     let left = false
@@ -57,7 +58,7 @@ export function serveAgent(o: { dir: string; log: Log; run: (args: string[], sig
       halt.abort() // 命令那头走了，就不用再替它等；已经开始的传输不受影响
     }
     const reply = (status: number, text: string) => { if (!left) { leave(); say(res, status, text) } }
-    const answerNow = () => reply(503, '共享空间插件正在停下。没传完的会留着，插件再启用后自动接着传')
+    const answerNow = () => reply(503, T.agent.stopping)
     const late = setTimeout(() => {
       log.warn('agent.refused', { why: 'slow-body', status: 408 })
       leave()
@@ -78,12 +79,12 @@ export function serveAgent(o: { dir: string; log: Log; run: (args: string[], sig
       if (left) return
       if (size > BODY_LIMIT) {
         log.warn('agent.refused', { status: 413, why: 'size', size })
-        return reply(413, '命令太长，分几次来')
+        return reply(413, T.agent.tooLong)
       }
       const body = Buffer.concat(parts).toString('utf8')
       o.run(body === '' ? [] : body.split('\0'), halt.signal).then((a) => reply(STATUS[a.is], a.text), (e: unknown) => {
         log.error('agent.crashed', { error: describeError(e) })
-        reply(422, '出了没见过的问题，详情在日志里')
+        reply(422, T.agent.crashed)
       })
     })
   })

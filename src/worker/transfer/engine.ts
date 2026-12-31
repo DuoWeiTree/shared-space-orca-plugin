@@ -2,7 +2,7 @@
 import { randomBytes } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
-import type { Conflict, TransferFail, TransferFailKind, TransferKind, TransferState, TransferStatus, TransferView } from '../../protocol.ts'
+import { ROOT, type Conflict, type TransferFail, type TransferFailKind, type TransferKind, type TransferState, type TransferStatus, type TransferView } from '../../protocol.ts'
 import { describeError, errorCode, type Log } from '../log.ts'
 import type { S3 } from '../s3/client.ts'
 import { objects, type Objects } from '../s3/objects.ts'
@@ -443,6 +443,8 @@ export function createEngine(deps: {
   }
 
   // ---------- 给面板看的样子 ----------
+  /** 0.2.x 的记录里，最外层写的是中文的「全部文件」。真有个文件夹叫这名字的不算。 */
+  const labelOf = ({ label, remote }: Task) => (label === '全部文件' && !remote.endsWith('全部文件/') ? ROOT : label)
   const statusOf = (job: Job): TransferStatus => {
     const { task } = job
     if (task.phase === 'reading' || task.phase === 'done' || task.phase === 'failed') return task.phase
@@ -470,7 +472,7 @@ export function createEngine(deps: {
     const inbox = task.phase === 'reading' ? received.get(task.id) : undefined
     return {
       id: task.id, dir: task.dir, kind: task.kind, name: task.name, remote: task.remote, status: statusOf(job),
-      target: task.dir === 'up' ? task.label : path.basename(task.root ?? (task.files[0]?.state === 'done' ? task.files[0].local : task.name)),
+      target: task.dir === 'up' ? labelOf(task) : path.basename(task.root ?? (task.files[0]?.state === 'done' ? task.files[0].local : task.name)),
       bytes: inbox?.bytes ?? bytes, total: inbox?.total ?? total, files, filesDone, filesFailed, links: task.links, fail: task.fail, failed
     }
   }
@@ -483,7 +485,7 @@ export function createEngine(deps: {
       for (const [i, f] of task.files.entries()) {
         if (f.state !== 'ask') continue
         conflicts++
-        conflict ??= { task: task.id, file: i, name: f.rel, target: task.label, old: f.old ?? { size: 0, mtime: 0 }, new: { size: f.size, mtime: f.mtime } }
+        conflict ??= { task: task.id, file: i, name: f.rel, target: labelOf(task), old: f.old ?? { size: 0, mtime: 0 }, new: { size: f.size, mtime: f.mtime } }
       }
     }
     // 太多时先保证没做完的都在。

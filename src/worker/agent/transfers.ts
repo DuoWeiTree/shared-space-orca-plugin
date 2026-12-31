@@ -1,9 +1,10 @@
 // AI 发起的上传和下载：交给现有的传输引擎，这里只管核对、等一小会儿、把进度说清楚。
 import fs from 'node:fs'
 import path from 'node:path'
+import { T } from '../../i18n/index.ts'
 import { failText, transferFailText } from '../../panel/copy.ts'
 import { count, formatSize } from '../../panel/format.ts'
-import type { TransferStatus } from '../../protocol.ts'
+import { ROOT, type TransferStatus } from '../../protocol.ts'
 import { toFail, type Active, type Connection } from '../connection.ts'
 import { describeError, errorCode, type Log } from '../log.ts'
 import { objects } from '../s3/objects.ts'
@@ -32,12 +33,12 @@ export type Deps = {
 }
 
 const no = (text: string): Answer => ({ is: 'failed', text })
-const some = (names: string[]) => names.slice(0, NAMES).map((n) => `  ${n}`).join('\n') + (names.length > NAMES ? `\n  …… 一共 ${names.length} 个` : '')
+const some = (names: string[]) => names.slice(0, NAMES).map((n) => `  ${n}`).join('\n') + (names.length > NAMES ? `\n  ${T.agent.moreNames(names.length)}` : '')
 
 export function notReady(connection: Connection): Answer {
   const { phase, fail, conn } = connection.state()
-  if (fail) return no(`共享空间连不上：${failText(fail, conn?.bucket ?? '').short}`)
-  return no(phase === 'connecting' ? '共享空间正在连接，过几秒再试' : '共享空间还没有连接。请用户在 Orca 的「共享空间」面板里填好连接')
+  if (fail) return no(T.agent.offline(failText(fail, conn?.bucket ?? '').short))
+  return no(phase === 'connecting' ? T.agent.connecting : T.agent.setup)
 }
 
 /** 收 --to 和其余的；认不出的选项返回 null。 */
@@ -67,30 +68,30 @@ export function createTransfers(d: Deps) {
 
   /** 这个传输现在怎么样。 */
   const report = (id: string): Answer => {
+    const t = T.agent
     const x = engine.detail(id)
     if (!x) {
       const end = engine.ended(id)
-      if (end?.how === 'taken') return no(`没有开始，因为已经有同名的：\n${some(end.names)}\n不会覆盖。换个名字或位置，或请用户在面板里处理`)
-      if (end?.how === 'done') return { is: 'done', text: '已经传完，记录已从面板里清掉' }
-      return no(end ? '这个传输已经取消了。可能是用户在面板里点了取消' : '没有这个编号的传输。可能已经取消或清掉了')
+      if (end?.how === 'taken') return no(t.taken(some(end.names)))
+      if (end?.how === 'done') return { is: 'done', text: t.cleared }
+      return no(end ? t.cancelled : t.unknownId)
     }
     const { view: v, local } = x
     const up = v.dir === 'up'
-    const verb = up ? '上传' : '下载'
-    const skipped = v.links > 0 ? `\n有 ${count(v.links)} 个链接或特殊文件没有传` : ''
-    const where = up ? `共享空间的「${shown(v.remote) || '最外层'}」` : local ?? ''
-    if (v.status === 'done') return { is: 'done', text: `已${verb} ${count(v.filesDone)} 项，共 ${formatSize(v.total)}\n位置：${where}${skipped}` }
+    const skipped = v.links > 0 ? `\n${t.skipped(count(v.links))}` : ''
+    const where = up ? t.inSpace(shown(v.remote) || t.top) : local ?? ''
+    if (v.status === 'done') return { is: 'done', text: `${(up ? t.uploaded : t.downloaded)(count(v.filesDone), formatSize(v.total))}\n${t.at(where)}${skipped}` }
     const dirOf = v.dir
     if (v.status === 'failed') {
-      const each = v.failed.map((f) => `  ${f.name}：${transferFailText(f.fail, x.bucket, dirOf)}`).join('\n')
-      const why = v.fail ? transferFailText(v.fail, x.bucket, dirOf) : `${count(v.filesFailed)} 个文件没有${verb}成，${count(v.filesDone)} 个成了`
-      return no(`没有${verb}完：${why}${each ? `\n${each}` : ''}\n编号 ${id}。用户可以在面板里点重试`)
+      const each = v.failed.map((f) => `  ${f.name}${T.colon}${transferFailText(f.fail, x.bucket, dirOf)}`).join('\n')
+      const why = v.fail ? transferFailText(v.fail, x.bucket, dirOf) : t.someFailed[dirOf](count(v.filesFailed), count(v.filesDone))
+      return no(`${t.notDone[dirOf](why)}${each ? `\n${each}` : ''}\n${t.canRetry(id)}`)
     }
-    if (v.status === 'ask') return no(`停住了：开始以后，别人放了同名的文件。没有覆盖，请用户在面板里选怎么处理：\n${some(x.asking)}\n编号 ${id}`)
-    if (v.status === 'need-key') return no(`停住了：要用户在面板里重新填写私有密钥，填好会自动接着传\n编号 ${id}`)
-    const now: Partial<Record<TransferStatus, string>> = { offline: '连不上存储，恢复后自动接着传', checking: '正在清点', waiting: '在排队', reading: '面板正在读取' }
-    const percent = v.total > 0 ? `${Math.min(99, Math.floor((v.bytes / v.total) * 100))}%，` : ''
-    return { is: 'running', text: `还没${verb}完：${now[v.status] ?? `正在${verb}`}。${percent}${formatSize(v.bytes)} / ${formatSize(v.total)}，文件 ${count(v.filesDone)} / ${count(v.files)}\n编号 ${id}，用 status ${id} 接着看` }
+    if (v.status === 'ask') return no(`${t.asking(some(x.asking))}\n${t.id(id)}`)
+    if (v.status === 'need-key') return no(`${t.needKey}\n${t.id(id)}`)
+    const now: Partial<Record<TransferStatus, string>> = { offline: t.now.offline, checking: t.now.checking, waiting: t.now.waiting, reading: t.now.reading }
+    const percent = v.total > 0 ? t.percent(Math.min(99, Math.floor((v.bytes / v.total) * 100))) : ''
+    return { is: 'running', text: `${t.going[dirOf](now[v.status] ?? t.now[dirOf])}${t.progress(percent, formatSize(v.bytes), formatSize(v.total), count(v.filesDone), count(v.files))}\n${t.look(id)}` }
   }
   const waitFor = async (id: string, signal: AbortSignal): Promise<Answer> => {
     let now = report(id)
@@ -122,7 +123,7 @@ export function createTransfers(d: Deps) {
       id = make()
     } catch (e) {
       log.error('agent.start_failed', { ...about, error: describeError(e) })
-      return no(errorCode(e) === 'SS_LOCKED' ? '插件刚启动，还没准备好，过几秒再试。这次没有开始' : '没能开始，详情在日志里')
+      return no(errorCode(e) === 'SS_LOCKED' ? T.agent.justStarted : T.agent.cantStart)
     }
     log.info('agent.started', { ...about, task: id })
     return waitFor(id, signal)
@@ -133,7 +134,7 @@ export function createTransfers(d: Deps) {
       const p = parse(args)
       if (!p || p.to === null || p.rest.length === 0) return null
       const tidy = storePath(p.to)
-      if (tidy === null) return no(`共享空间里不能用这个路径：${p.to}`)
+      if (tidy === null) return no(T.agent.badPath(p.to))
       const sources: { path: string; folder: boolean }[] = []
       const problems: string[] = []
       for (const raw of p.rest) {
@@ -141,39 +142,39 @@ export function createTransfers(d: Deps) {
         if (!at.ok) { problems.push(at.why); continue }
         try {
           const st = await fs.promises.stat(at.path)
-          if (path.basename(at.path) === '') problems.push(`不能上传整个磁盘：${raw}`)
-          else if (!st.isDirectory() && !st.isFile()) problems.push(`不是普通的文件或文件夹：${raw}`)
+          if (path.basename(at.path) === '') problems.push(T.agent.wholeDisk(raw))
+          else if (!st.isDirectory() && !st.isFile()) problems.push(T.agent.oddFile(raw))
           else sources.push({ path: at.path, folder: st.isDirectory() })
         } catch (e) {
           log.warn('agent.source_unreadable', { path: at.path, error: describeError(e) })
-          problems.push(`${errorCode(e) === 'ENOENT' || errorCode(e) === 'ENOTDIR' ? '电脑上没有这个文件' : `读不了（${errorCode(e)}）`}：${raw}`)
+          problems.push(errorCode(e) === 'ENOENT' || errorCode(e) === 'ENOTDIR' ? T.agent.noFile(raw) : T.agent.unreadable(errorCode(e) ?? '?', raw))
         }
       }
       const names = sources.map((s) => tidyName(path.basename(s.path), d.platform))
       const twice = names.filter((n, i) => names.indexOf(n) !== i)
-      if (twice.length > 0) problems.push(`要传的东西里有重名的，分到不同的文件夹再传：${[...new Set(twice)].join('、')}`)
-      if (problems.length > 0) return no(`没有开始：\n${some(problems)}`)
+      if (twice.length > 0) problems.push(T.agent.twice([...new Set(twice)].join(T.comma)))
+      if (problems.length > 0) return no(T.agent.notStarted(`\n${some(problems)}`))
 
       const active = connection.active()
       if (!active) return notReady(connection)
       const target = await inside('upload', p.to, tidy, active)
-      if (!target.ok) return no(`没有开始：${target.why}`)
+      if (!target.ok) return no(T.agent.notStarted(target.why))
       const folder = target.path
       const current = currentOf(active)
       const to = active.base + (folder && `${folder}/`)
       const keys = names.map((n) => to + n)
-      if ([to, ...keys, ...keys.map((k) => `${k}/`)].some((k) => d.busy(active.conn, k))) return no('没有开始：这里正在改名或删除，等它做完再试')
+      if ([to, ...keys, ...keys.map((k) => `${k}/`)].some((k) => d.busy(active.conn, k))) return no(T.agent.notStarted(T.agent.busyHere))
       const other = engine.writing({ current, keys })
-      if (other) return no(`没有开始：同名的正在上传，编号 ${other}。用 status ${other} 看进度`)
-      return start(() => engine.addNewUpload({ current, to, label: folder.split('/').at(-1) || '全部文件', sources }), { cmd: 'upload', to, sources: sources.length }, signal)
+      if (other) return no(T.agent.notStarted(T.agent.sameUp(other)))
+      return start(() => engine.addNewUpload({ current, to, label: folder.split('/').at(-1) || ROOT, sources }), { cmd: 'upload', to, sources: sources.length }, signal)
     },
 
     async download(args: string[], signal: AbortSignal): Promise<Answer | null> {
       const p = parse(args)
       if (!p || p.rest.length !== 1) return null
-      const whole = '不能一次下载整个共享空间，请指明文件或文件夹'
+      const whole = T.agent.whole
       const tidy = storePath(p.rest[0]!)
-      if (tidy === null) return no(`共享空间里不能用这个路径：${p.rest[0]}`)
+      if (tidy === null) return no(T.agent.badPath(p.rest[0]!))
       if (tidy === '') return no(whole)
       let into: string
       try {
@@ -182,19 +183,19 @@ export function createTransfers(d: Deps) {
           await fs.promises.mkdir(into, { recursive: true })
         } else {
           const at = localPath(p.to, d.platform)
-          if (!at.ok) return no(`没有开始：${at.why}`)
+          if (!at.ok) return no(T.agent.notStarted(at.why))
           into = at.path
         }
-        if (!(await fs.promises.stat(into)).isDirectory()) return no(`没有开始：这不是文件夹：${into}`)
+        if (!(await fs.promises.stat(into)).isDirectory()) return no(T.agent.notStarted(T.agent.notFolder(into)))
       } catch (e) {
         log.warn('agent.folder_unusable', { to: p.to, error: describeError(e) })
-        return no(errorCode(e) === 'ENOENT' ? `没有开始：电脑上没有这个文件夹：${p.to}` : `没有开始：存放的文件夹用不了（${errorCode(e)}）`)
+        return no(T.agent.notStarted(errorCode(e) === 'ENOENT' ? T.agent.noFolder(p.to ?? '') : T.agent.badFolder(errorCode(e) ?? '?')))
       }
 
       const active = connection.active()
       if (!active) return notReady(connection)
       const source = await inside('download', p.rest[0]!, tidy, active)
-      if (!source.ok) return no(`没有开始：${source.why}`)
+      if (!source.ok) return no(T.agent.notStarted(source.why))
       const from = source.path
       if (from === '') return no(whole)
       const o = objects(active.s3)
@@ -204,16 +205,16 @@ export function createTransfers(d: Deps) {
       try {
         if (!wantsFolder && (await o.stat(key, signal))) folder = false
         else if (await o.any(`${key}/`)) folder = true
-        else return no(`共享空间里没有这个文件或文件夹：${from}`)
+        else return no(T.agent.notFound(from))
       } catch (e) {
         log.error('agent.command_failed', { cmd: 'download', key, code: errorCode(e), error: describeError(e) })
         connection.report(e, active.rev)
-        return no(`没有开始：${failText(toFail(e), active.conn.bucket).short}`)
+        return no(T.agent.notStarted(failText(toFail(e), active.conn.bucket).short))
       }
-      if (d.busy(active.conn, folder ? `${key}/` : key, true)) return no('没有开始：它正在改名或删除，等做完再试')
+      if (d.busy(active.conn, folder ? `${key}/` : key, true)) return no(T.agent.notStarted(T.agent.busyIt))
       const name = from.split('/').at(-1)!
       const other = engine.writing({ into, name })
-      if (other) return no(`没有开始：同名的正在往这里下载，编号 ${other}。用 status ${other} 看进度`)
+      if (other) return no(T.agent.notStarted(T.agent.sameDown(other)))
       return start(() => engine.addNewDownload({ current: currentOf(active), remote: folder ? `${key}/` : key, name, folder, into }), { cmd: 'download', key, into, folder }, signal)
     },
 
@@ -223,10 +224,10 @@ export function createTransfers(d: Deps) {
       const { tasks } = engine.state()
       const lines = tasks.slice(-LISTED).reverse().map((t) => {
         const r = report(t.id)
-        return `${t.id}\t${t.dir === 'up' ? '上传' : '下载'}\t${t.name.replace(/[\u0000-\u001f\u007f]/g, ' ')}\t${{ done: '完成', running: '还在传', failed: '没完成' }[r.is]}\t${formatSize(t.bytes)} / ${formatSize(t.total)}`
+        return `${t.id}\t${T.agent[t.dir]}\t${t.name.replace(/[\u0000-\u001f\u007f]/g, ' ')}\t${T.agent.is[r.is]}\t${formatSize(t.bytes)} / ${formatSize(t.total)}`
       })
-      if (tasks.length > LISTED) lines.push(`（只列了最近 ${LISTED} 个，一共 ${tasks.length} 个）`)
-      return { is: 'done', text: lines.join('\n') || '现在没有传输' }
+      if (tasks.length > LISTED) lines.push(T.agent.listCut(LISTED, tasks.length))
+      return { is: 'done', text: lines.join('\n') || T.agent.none }
     }
   }
 }

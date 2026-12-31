@@ -6,7 +6,7 @@ Browse, upload and download your team's files inside Orca. The files stay in you
 
 ![Shared Space: S3-compatible storage in Orca, drag and drop to upload](assets/store/cover.webp)
 
-The interface is in Chinese. The pictures use made-up data.
+The interface is in **English and Chinese**. It follows Orca's language by default. The pictures use made-up data.
 
 ## Highlights
 
@@ -22,7 +22,7 @@ Tested on **RustFS**, **Amazon S3** and **Cloudflare R2**. Other S3-compatible s
 
 Drop files or whole folders onto the panel, or onto a folder in the list. If a name is already taken, you choose: replace, keep both, or skip.
 
-Dragging is meant for small files. Above 20 MB in total, you are asked to pick the files again in a system window. For large files use the upload button (上传), which runs at full speed.
+Dragging is meant for small files. Above 20 MB in total, you are asked to pick the files again in a system window. For large files use the Upload button, which runs at full speed.
 
 ![Dragging a file over the panel, which shows where it will be uploaded](assets/store/drag-upload.webp)
 
@@ -36,7 +36,7 @@ Copy a path from the panel and give it to an agent such as Claude or Codex. The 
 
 Agents cannot overwrite, rename, move or delete. Only you can, in the panel. If a name is already taken, the agent's command stops and nothing changes.
 
-The skill is **not installed by default**. Open the connection settings (连接设置) and press Install (安装) next to AI skill (AI 技能). The same place shows the exact folders and has a Remove button (移除).
+The skill is **not installed by default**. Open Settings in the panel and press Install next to AI skill. The same place shows the exact folders and has a Remove button.
 
 ![Skill commands in a terminal, next to the settings that show where the skill is installed](assets/store/agent-skill.webp)
 
@@ -44,6 +44,7 @@ The skill is **not installed by default**. Open the connection settings (连接�
 
 - **Resume.** After a lost connection or an Orca restart, transfers continue where they stopped.
 - **Download** single files or whole folders to your Downloads folder, without overwriting anything there.
+- **English and Chinese.** To choose one yourself, open Settings in the panel and pick 中文 or English under 语言 / Language. It changes at once and is remembered. File names, and the order files are listed in, stay the same.
 - **Organise.** Create folders, rename and delete. Before deleting, the panel counts the files and asks you to confirm. **Deleted files cannot be restored from the plugin.**
 
 ![The Shared Space panel in Orca's right sidebar, with a file list above and the transfer queue below](assets/store/transfers.webp)
@@ -73,8 +74,8 @@ orca plugin uninstall duoweitree.shared-space
 
 1. Click the folder icon in Orca's right sidebar.
 2. Fill in the endpoint, bucket, access key and secret key.
-3. Press 检查并连接 (check and connect). Your files appear.
-4. Optional: install the AI skill in the connection settings.
+3. Press Connect. Your files appear.
+4. Optional: install the AI skill in Settings.
 
 There is a full [user guide (Chinese)](docs/使用说明.md).
 
@@ -91,7 +92,7 @@ It also adds one panel and one status bar item. Do not approve anything beyond t
 
 **Network.** The plugin connects only to the storage you enter, through your system proxy if one is set. It sends no analytics.
 
-**Your key decides what is possible.** Anyone using the plugin can do whatever the key allows. Limit the key on the storage side before you share it. The start folder setting (起始文件夹) only changes what the panel shows; it is not a permission.
+**Your key decides what is possible.** Anyone using the plugin can do whatever the key allows. Limit the key on the storage side before you share it. The start folder setting only changes what the panel shows; it is not a permission.
 
 **On your computer:**
 
@@ -99,6 +100,7 @@ It also adds one panel and one status bar item. Do not approve anything beyond t
 |---|---|---|
 | Settings and unfinished transfers | `~/.shared-space-orca` | Kept |
 | Logs, 14 days | `~/.shared-space-orca/logs` | Kept |
+| Interface language | `~/.shared-space-orca/language.json` | Kept |
 | Choice about the AI skill | `~/.shared-space-orca/ai-skill.json` | Kept |
 | Secret key | Orca's secret storage, encrypted with the system keychain | Deleted |
 | AI skill, only if you installed it | `~/.agents/skills/orca-shared-space`, and `~/.claude/skills/orca-shared-space` if `~/.claude` already exists | Removed |
@@ -111,7 +113,7 @@ It also adds one panel and one status bar item. Do not approve anything beyond t
 
 **`ai-skill.json`** holds `{"install": true}` or `{"install": false}`. No file means not installed. Setup tools can write it before the plugin first starts, instead of pressing the button. It is read only when the plugin starts.
 
-**To remove everything:** let transfers finish or cancel them, press 断开连接 (disconnect) in the connection settings, uninstall the plugin, then delete `~/.shared-space-orca`.
+**To remove everything:** let transfers finish or cancel them, press Disconnect in Settings, uninstall the plugin, then delete `~/.shared-space-orca`.
 
 ## Requirements and known limits
 
@@ -121,10 +123,11 @@ It also adds one panel and one status bar item. Do not approve anything beyond t
 
 | System | Status |
 |---|---|
-| Linux | In use. The AI skill's install, update and removal were tested in an isolated Orca with version 0.2.3 |
+| Linux | In use. The AI skill's install, update and removal were tested in an isolated Orca with version 0.2.3; both languages, and updating from 0.2.3, with 0.3.0 |
 | Windows 11 | 0.2.1: uploads by picking files, picking a folder and dragging more than 20 MB. 0.2.0: small drag uploads and downloads. **Resume and the AI skill have not been tested** |
 | macOS | **Not tested** |
 
+- The AI skill's own instructions, some messages from its script and the logs are in Chinese.
 - The skill commands were tested by running them directly. A signed-in Claude or Codex using them on its own has not been tested.
 - Agents running in WSL or on a remote computer do not see the skill.
 

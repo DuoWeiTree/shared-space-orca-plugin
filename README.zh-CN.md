@@ -6,7 +6,7 @@
 
 ![共享空间：在 Orca 里用 S3 存储，拖进来就上传](assets/store/cover.webp)
 
-图里的数据都是编的。
+界面有**中文和英文**，默认跟随 Orca 的语言。图里的数据都是编的。
 
 ## 主要功能
 
@@ -16,7 +16,7 @@
 
 **RustFS、Amazon S3、Cloudflare R2** 都实测过。别家兼容 S3 的存储应该也能用，但没有试过。这三家的不同见[对照](docs/S3和R2对照.md)。
 
-![连接页，填地址、存储桶、访问密钥和私有密钥](assets/store/s3-storage.webp)
+![连接页，填地址、存储桶、访问密钥和私有密钥](assets/store/s3-storage-zh.webp)
 
 ### 拖进来就上传
 
@@ -24,7 +24,7 @@
 
 拖拽适合小文件。合计超过 20 MB 时，会请您在系统窗口里再选一次。大文件请点「上传」，是全速的。
 
-![把文件拖到面板上，面板提示会传到哪里](assets/store/drag-upload.webp)
+![把文件拖到面板上，面板提示会传到哪里](assets/store/drag-upload-zh.webp)
 
 ### 配套的 AI 技能，要用才装
 
@@ -38,15 +38,16 @@
 
 技能**默认不装**。打开「连接设置」，在「AI 技能」那一行点「安装」。那里写着放进了哪些文件夹，也可以随时点「移除」。
 
-![终端里的技能命令，旁边的设置写着技能装在哪里](assets/store/agent-skill.webp)
+![终端里的技能命令，旁边的设置写着技能装在哪里](assets/store/agent-skill-zh.webp)
 
 ### 另外还有
 
 - **断了接着传。** 断网或关掉 Orca 后，重新连上会接着传，不从头来。
 - **下载**单个文件或整个文件夹，存到「下载」里，不会盖掉已有的。
+- **中英文界面。** 想自己定，就打开「连接设置」，在「语言 / Language」里点「中文」或 English，马上生效，下次还记得。文件名和文件的排列顺序不变。
 - **整理。** 新建文件夹、改名、删除。删除前先数清有多少文件，再请您确认。**删除后插件里不能恢复。**
 
-![Orca 右边栏里的共享空间面板，上面是文件列表，下面是传输队列](assets/store/transfers.webp)
+![Orca 右边栏里的共享空间面板，上面是文件列表，下面是传输队列](assets/store/transfers-zh.webp)
 
 ## 安装
 
@@ -99,6 +100,7 @@ orca plugin uninstall duoweitree.shared-space
 |---|---|---|
 | 设置、没传完的记录 | `~/.shared-space-orca` | 保留 |
 | 日志，保留 14 天 | `~/.shared-space-orca/logs` | 保留 |
+| 界面用哪种语言 | `~/.shared-space-orca/language.json` | 保留 |
 | 要不要装 AI 技能的选择 | `~/.shared-space-orca/ai-skill.json` | 保留 |
 | 私有密钥 | Orca 的机密存储，由系统密码库加密 | 删掉 |
 | AI 技能，您点了安装才有 | `~/.agents/skills/orca-shared-space`；已经有 `~/.claude` 时，还有 `~/.claude/skills/orca-shared-space` | 拿掉 |
@@ -121,10 +123,11 @@ orca plugin uninstall duoweitree.shared-space
 
 | 系统 | 情况 |
 |---|---|
-| Linux | 在用。AI 技能的安装、更新和移除，用 0.2.3 在隔离的 Orca 里测过 |
+| Linux | 在用。AI 技能的安装、更新和移除，用 0.2.3 在隔离的 Orca 里测过；中英文界面、从 0.2.3 更新，用 0.3.0 测过 |
 | Windows 11 | 0.2.1 测过选文件、选文件夹、拖超过 20 MB 的文件上传；0.2.0 测过拖小文件上传和下载。**断了接着传、AI 技能没有测过** |
 | macOS | **没有测过** |
 
+- AI 技能自己的说明、脚本的部分提示和日志只有中文。
 - 技能的命令是直接运行来测的。登录后的 Claude 或 Codex 自己去用，还没有测过。
 - AI 跑在 WSL 或远程电脑上时，看不到这个技能。
 

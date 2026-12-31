@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto'
 import fs from 'node:fs'
 import path from 'node:path'
 import { setTimeout as sleep } from 'node:timers/promises'
+import { T } from '../../i18n/index.ts'
 import { describeError, errorCode, type Log } from '../log.ts'
 import type { SystemDeps } from './downloads.ts'
 import { pickWithPortal } from './portal.ts'
@@ -22,8 +23,8 @@ $owner = New-Object Windows.Forms.Form
 $owner.TopMost = $true; $owner.ShowInTaskbar = $false; $owner.Opacity = 0; $owner.StartPosition = 'CenterScreen'
 $owner.Show(); $owner.Hide(); $owner.Show(); $owner.Activate()
 ${folder
-    ? `$d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = '选择文件夹'; $d.ShowNewFolderButton = $false`
-    : `$d = New-Object Windows.Forms.OpenFileDialog; $d.Title = '选择文件'; $d.Multiselect = $true`}
+    ? `$d = New-Object Windows.Forms.FolderBrowserDialog; $d.Description = '${T.picker.folder}'; $d.ShowNewFolderButton = $false`
+    : `$d = New-Object Windows.Forms.OpenFileDialog; $d.Title = '${T.picker.files}'; $d.Multiselect = $true`}
 Say 'STAGE shown'
 $r = $d.ShowDialog($owner)
 try {
@@ -40,7 +41,7 @@ exit $bad`
 
 // Mac 没有实测过。
 const macScript = (folder: boolean) => `activate
-set chosen to choose ${folder ? 'folder with prompt "选择文件夹"' : 'file with prompt "选择文件"'} with multiple selections allowed
+set chosen to choose ${folder ? `folder with prompt "${T.picker.folder}"` : `file with prompt "${T.picker.files}"`} with multiple selections allowed
 set out to ""
 repeat with f in chosen
 set out to out & POSIX path of f & linefeed
@@ -179,9 +180,10 @@ export async function pick(folder: boolean, deps: PickDeps): Promise<string[] | 
     if (errorCode(e) !== 'SS_NO_PORTAL') throw e
     log.warn('picker.no_portal', { folder, error: describeError(e) })
   }
+  const title = folder ? T.picker.folder : T.picker.files
   const options: [string, string[]][] = [
-    ['zenity', ['--file-selection', '--multiple', '--separator=\n', ...(folder ? ['--directory'] : [])]],
-    ['kdialog', folder ? ['--getexistingdirectory'] : ['--getopenfilename', '.', '--multiple', '--separate-output']]
+    ['zenity', ['--file-selection', `--title=${title}`, '--multiple', '--separator=\n', ...(folder ? ['--directory'] : [])]],
+    ['kdialog', ['--title', title, ...(folder ? ['--getexistingdirectory'] : ['--getopenfilename', '.', '--multiple', '--separate-output'])]]
   ]
   for (const [cmd, args] of options) {
     try {

@@ -120,13 +120,13 @@ test('画面：没选过才提示；设置里看得到完整路径；装好后�
   const conn = { phase: 'connected', conn: { bucket: 'b' }, fail: null } as unknown as ConnState
   assert.match(noticesHtml(conn, true, false, null, true), /data-act="skill-look"[\s\S]*data-act="skill-no"/)
   assert.equal(noticesHtml(conn, true, false, null, false), '')
-  assert.doesNotMatch(noticesHtml(conn, true, false, '没有权限', true), /skill-look/, '有要紧的提示时先不说')
+  assert.doesNotMatch(noticesHtml(conn, true, false, () => '没有权限', true), /skill-look/, '有要紧的提示时先不说')
   const state = (install: boolean | null): SkillState => ({ install, file: '/h/ai-skill.json', saveFailed: false, places: [{ path: '/h/.agents/skills/x', fail: null }] })
   const box = skillHtml(state(null), false)
   assert.match(box, /安装会放进[\s\S]*\/h\/\.agents\/skills\/x/)
   assert.match(skillHtml(state(true), false), /已安装[\s\S]*data-act="skill-remove"/)
   const form = { draft: { endpoint: '', bucket: '', accessKey: '', region: '', name: '', startFolder: '' }, checking: false, advOpen: false, showSecret: false, replacing: false, problem: null, bad: new Set<string>() }
-  assert.ok(drawerHtml(form, false, true, 0, '', box).includes(box))
+  assert.ok(drawerHtml(form, false, true, 0, '', box, '').includes(box))
 })
 
 test('移除没删掉时按钮还是「移除」，处理好再点就真的移除，不会又装回去', { skip: process.platform === 'win32' || process.getuid?.() === 0 }, () => {

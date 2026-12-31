@@ -1,6 +1,6 @@
 // 用独立的无界面 Chrome 把面板的每个状态走一遍：真的点击和按键、断言、截图。
 // 存储是临时 RustFS，浏览器资料放临时目录；都用完就删。用法：node dev/shots.ts [输出目录]
-// 分十二份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 12 只跑其中一份。
+// 分十三份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 13 只跑其中一份。
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -18,7 +18,7 @@ const PART = process.argv[3]
 if (!PART) {
   fs.rmSync(OUT, { recursive: true, force: true })
   fs.mkdirSync(OUT, { recursive: true })
-  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(async (part) => {
+  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12', '13'].map(async (part) => {
     const child = spawn(process.execPath, [import.meta.filename, OUT, part], { stdio: ['ignore', 'pipe', 'inherit'] })
     onLeave(() => child.kill()) // 每一份自己收自己的存储、浏览器和临时文件夹
     let out = ''
@@ -164,8 +164,22 @@ const openRow = async (name: string) => {
   await click('[data-t="1"] .file-main')
 }
 
-/** 四种宽度都不能横向溢出，按钮和输入框都要在画面里。 */
+/** 四种宽度都不能横向溢出，按钮和输入框都要在画面里。中文看完，就地换成英文再看一遍，按钮和标签上的字不能被截断。 */
 async function fits(name: string) {
+  await fitsIn(name, '')
+  const was = await ev(`document.documentElement.lang`)
+  if (was === 'en') return
+  await ev(`(()=>{const e=document.activeElement;window.__had=e.id?'#'+e.id:e.dataset?.how?'[data-act="'+e.dataset.act+'"][data-how="'+e.dataset.how+'"]':null})()`)
+  await ev(`window.__emit('language.changed','en')`)
+  await sleep(60)
+  await fitsIn(name, '英文 ')
+  const { data } = await b.send('Page.captureScreenshot', { format: 'png' })
+  fs.mkdirSync(path.join(OUT, 'en'), { recursive: true })
+  fs.writeFileSync(path.join(OUT, 'en', `${name}-${width}.png`), Buffer.from(data, 'base64'))
+  await ev(`(window.__emit('language.changed','auto'),window.__had&&document.querySelector(window.__had)?.focus({preventScroll:true}))`)
+  await sleep(60)
+}
+async function fitsIn(name: string, lang: string) {
   const [w, h] = [width, tall]
   for (const x of WIDTHS) {
     await size(x)
@@ -174,8 +188,11 @@ async function fits(name: string) {
       for(const e of document.querySelectorAll('#panel,#panel *')){if(!e.offsetParent&&e.id!=='panel')continue;const s=getComputedStyle(e);
         if((s.overflowY==='auto')&&e.scrollWidth>e.clientWidth+1)out.push('滚动区 '+(e.id||e.className));
         if(/^(BUTTON|INPUT)$/.test(e.tagName)){const r=e.getBoundingClientRect();if(r.width&&(r.left<-0.5||r.right>w+0.5))out.push((e.id||e.dataset.act||e.className)+' '+Math.round(r.left)+'-'+Math.round(r.right))}}
+      for(const e of document.querySelectorAll('.btn,.lang-option,.status-chip,.field-label>span,.conn-drawer-title,.lang-title,.skill-title,.state-title,.setup-title,.transfer-summary-label,.menu-item,.col-sort-btn,.file-col-time,.drop-folder-tag,.crumb-btn[data-path=""] span')){if(!e.offsetParent||e.classList.contains('is-loading'))continue;
+        if(e.scrollWidth>e.clientWidth+1&&e.clientWidth>0&&getComputedStyle(e).display!=='inline')out.push('字没显示全 '+e.textContent.trim().slice(0,30));
+        if(/btn-xs|btn-sm|lang-option/.test(e.className)&&e.offsetHeight>34)out.push('按钮折行 '+e.textContent.trim())}
       return out.slice(0,4).join('；')})()`)
-    expect(bad === '', `${name} 宽 ${x} 溢出：${bad}`)
+    expect(bad === '', `${lang}${name} 宽 ${x} 溢出：${bad}`)
   }
   await size(w, h)
 }
@@ -187,7 +204,7 @@ async function versionSeen(name: string, want: string) {
     const r=e.getBoundingClientRect(),b=e.previousElementSibling,n=b.getBoundingClientRect(),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);
     if(r.left<0||r.right>innerWidth||r.top<0||r.bottom>innerHeight||e.scrollWidth>Math.ceil(r.width)||r.height>20)out.push('没显示全');
     for(let p=e.parentElement;p&&p.id!=='panel';p=p.parentElement){const q=p.getBoundingClientRect();if(q.width&&r.right>q.right+0.5)out.push('超出 '+p.className)}
-    if(b.textContent!=='共享空间')out.push('前面不是插件名，是 '+b.textContent);
+    if(!['共享空间','Shared Space'].includes(b.textContent))out.push('前面不是插件名，是 '+b.textContent);
     if(document.querySelector('.conn-bar').offsetHeight>52)out.push('顶部条变高了');
     if(!hit||!e.contains(hit))out.push('被挡住');
     if(n.right>r.left+0.5||n.width<12)out.push('和名字挤在一起');
@@ -1276,8 +1293,93 @@ async function part12() {
   expect(!(await ev(text('可以让 AI 帮忙传文件'))) && fs.readFileSync(choice, 'utf8').includes('false'), '关掉后不再出现')
 }
 
+// ---------- 语言 ----------
+async function part13() {
+  const E = 'marketing-files'
+  await makeBucket(who, E)
+  await putAll(who, E, [['Campaigns/plan.txt', 'x'], ['Product photos/front.png', 'x'], ['Price list.xlsx', 'x'.repeat(9_000)], ['Product manual.pdf', 'x'.repeat(2_400_000)], ['Team photo.png', 'x'.repeat(80_000)]])
+  const openIn = async (locale: string) => { await b.send('Page.navigate', { url: `${app.url}?locale=${locale}` }); await sleep(400) }
+  /** 除了「语言」那一行，画面、提示和读屏的字里都不能剩中文。 */
+  const noHan = async (where: string) => {
+    const left = await ev(`(()=>{const out=[];for(const e of document.querySelectorAll('#panel,#panel *')){if(e.closest('.lang-row'))continue;
+      for(const s of [...[...e.childNodes].filter(n=>n.nodeType===3).map(n=>n.nodeValue),e.getAttribute('aria-label'),e.dataset.tip,e.getAttribute('placeholder')])if(s&&/[\\u3000-\\u303f\\u4e00-\\u9fff\\uff00-\\uffef]/.test(s))out.push(s.trim())}return [...new Set(out)].slice(0,5).join('；')})()`)
+    expect(left === '', `${where} 还剩中文：${left}`)
+  }
+  const chosen = `document.querySelector('.lang-option[aria-checked="true"]').dataset.language`
+  const saved = () => JSON.parse(fs.readFileSync(path.join(home, 'language.json'), 'utf8')) as { language: string; locale: string }
+  await size(349)
+  await openIn('en-US')
+  await until('英文填写页', text('Fill in these 4 fields'))
+  expect(await ev(`${chosen}==='auto' && document.documentElement.lang==='en'`), '默认跟随 Orca')
+  await noHan('填写页')
+  await shot('110-英文填写', { widths: WIDTHS })
+  await click('#submitBtn')
+  await until('说缺什么', text('Still missing: Endpoint, Bucket, Access key, Secret key.'))
+  await fill({ ...good, bucket: E })
+  await click('#lang-zh')
+  await until('马上换成中文', `${text('还没填：地址、存储桶、访问密钥、私有密钥')} && ${text('检查并连接')}`)
+  expect(await ev(`document.querySelector('#f-secret').value===${JSON.stringify(who.secretKey)} && document.querySelector('#f-bucket').value==='${E}'`), '换语言不丢填好的内容')
+  expect(await ev(`document.activeElement.id==='lang-zh'`), '焦点还在点的那个上')
+  await key('ArrowRight')
+  await until('方向键换到英文', `${text('Still missing')} && document.activeElement.id==='lang-en'`)
+  await key('ArrowRight')
+  await until('转回跟随', `${chosen}==='auto' && document.activeElement.id==='lang-auto'`)
+  await click('#submitBtn')
+  await until('连上', text('Price list.xlsx'))
+  await until('状态栏', `true`)
+  await noHan('列表')
+  await sleep(2400)
+  await shot('111-英文列表', { widths: WIDTHS })
+  await sleep(1100)
+  expect(app.fake().status.at(-1)?.tooltip === `Shared Space: Connected to "${E}"`, `状态栏是英文：${app.fake().status.at(-1)?.tooltip}`)
+  await click('.conn-actions [data-act="toggle-drawer"]')
+  await noHan('设置')
+  await shot('112-英文设置', { widths: WIDTHS })
+  await click('.conn-drawer-foot-right [data-act="close-drawer"]')
+  await click('#sortBtn'); await noHan('排序菜单'); await shot('113-英文排序', { fit: false }); await key('Escape')
+  await click('#uploadBtn'); await noHan('上传菜单'); await key('Escape')
+  await openRow('Campaigns'); await until('进文件夹', text('plan.txt')); await noHan('文件夹')
+  await click('#row-0 [data-act="row-menu"]'); await noHan('行菜单'); await shot('114-英文行菜单', { widths: WIDTHS, fit: false })
+  await key('Escape')
+  await click('#row-0 [data-act="row-menu"]')
+  await click('.menu-item.danger')
+  await until('确认删除', text('Delete plan.txt'))
+  await noHan('确认删除')
+  await shot('115-英文确认删除', { widths: WIDTHS })
+  await click('[data-act="manage"][data-how="cancel"]')
+
+  // 选英文：Orca 是中文也显示英文；后台重启、面板重开后还记得。
+  await openIn('zh-CN')
+  await until('跟着 Orca 变中文', `document.documentElement.lang==='zh-CN' && ${text('Price list.xlsx') + `||${text('plan.txt')}`}`)
+  await sleep(1200)
+  expect(app.fake().status.at(-1)?.tooltip === `共享空间：已连接「${E}」`, '状态栏跟着面板报的语言变')
+  await click('.conn-actions [data-act="toggle-drawer"]')
+  await shot('116-中文设置', { widths: WIDTHS })
+  await click('#lang-en')
+  await until('手动英文', text('Access key'))
+  await until('记下来', `true`)
+  await sleep(1200)
+  expect(saved().language === 'en' && saved().locale === 'zh-CN', `记的是 ${JSON.stringify(saved())}`)
+  expect(app.fake().status.at(-1)?.tooltip === `Shared Space: Connected to "${E}"`, '手动换了，状态栏马上跟着变')
+  app.restart()
+  await sleep(1500)
+  expect(app.fake().status.at(-1)?.tooltip === `Shared Space: Connected to "${E}"`, '后台重启后、面板没重开，状态栏还是英文')
+  await openIn('zh-CN')
+  await until('重开还是英文', text('Price list.xlsx') + `||${text('plan.txt')}`)
+  await noHan('重开')
+
+  // 断开以后语言还在。
+  await click('.conn-actions [data-act="toggle-drawer"]')
+  await click('[data-act="ask-disconnect"]')
+  await noHan('断开确认')
+  await shot('117-英文断开确认', { widths: WIDTHS })
+  await click('.inline-confirm-btns [data-act="disconnect"]')
+  await until('断开', text('Fill in these 4 fields'))
+  expect(saved().language === 'en', '断开连接不影响语言')
+}
+
 try {
-  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10, 11: part11, 12: part12 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12]()
+  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10, 11: part11, 12: part12, 13: part13 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 | 13]()
 } catch (e) {
   problems.push(`中断：${(e as Error).stack}`)
   console.log('当时画面：', await ev(`document.getElementById('panel')?.innerText.slice(0,500)`).catch(() => '看不到'))

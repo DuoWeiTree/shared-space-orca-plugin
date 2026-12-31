@@ -1,4 +1,7 @@
 // 名字、大小、时间、路径的写法。
+import { T } from '../i18n/index.ts'
+import { ROOT } from '../protocol.ts'
+
 export type Kind = 'folder' | 'image' | 'video' | 'pdf' | 'doc' | 'sheet' | 'slide' | 'audio' | 'zip'
 
 const KINDS: [Kind, string][] = [
@@ -22,8 +25,8 @@ export function formatTime(ms: number, now = new Date()): string {
   const d = new Date(ms)
   const two = (n: number) => String(n).padStart(2, '0')
   const daysAgo = Math.round((new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime() - new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime()) / 86_400_000)
-  if (daysAgo === 0 || daysAgo === 1) return `${daysAgo ? '昨天' : '今天'} ${two(d.getHours())}:${two(d.getMinutes())}`
-  return d.getFullYear() === now.getFullYear() ? `${d.getMonth() + 1}月${d.getDate()}日` : `${d.getFullYear()}/${d.getMonth() + 1}/${d.getDate()}`
+  if (daysAgo === 0 || daysAgo === 1) return T.time[daysAgo ? 'yesterday' : 'today'](`${two(d.getHours())}:${two(d.getMinutes())}`)
+  return d.getFullYear() === now.getFullYear() ? T.time.day(d.getMonth() + 1, d.getDate()) : T.time.full(d.getFullYear(), d.getMonth() + 1, d.getDate())
 }
 
 export const count = (n: number) => n.toLocaleString('en-US')
@@ -32,7 +35,9 @@ export const count = (n: number) => n.toLocaleString('en-US')
 export const childPath = (path: string, name: string) => `${path}${name}/`
 export const crumbsOf = (path: string): string[] => (path === '' ? [] : path.slice(0, -1).split('/'))
 export const parentPath = (path: string) => path.slice(0, path.slice(0, -1).lastIndexOf('/') + 1)
-export const shownName = (name: string) => (name === '' ? '（没有名字）' : name)
+export const shownName = (name: string) => (name === '' ? T.noName : name)
+/** 上传到哪个文件夹。后台给的最外层是 ROOT，不是写好的字。 */
+export const placeName = (label: string) => (label === ROOT ? T.allFiles : shownName(label))
 
 /** 存储桶名/路径/文件名 */
 export const copyPathOf = (conn: { bucket: string; startFolder: string }, path: string, name: string) =>

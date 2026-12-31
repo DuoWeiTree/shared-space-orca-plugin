@@ -1,6 +1,7 @@
 // Linux 桌面自带的选择窗口（xdg-desktop-portal）。没有或太旧时抛 SS_NO_PORTAL，由调用方换别的办法。
 import { randomBytes } from 'node:crypto'
 import { fileURLToPath } from 'node:url'
+import { T } from '../../i18n/index.ts'
 import type { Log } from '../log.ts'
 import { describeError } from '../log.ts'
 import { connectBus, type Bus, type Variant } from './dbus.ts'
@@ -47,7 +48,7 @@ export async function pickWithPortal(folder: boolean, env: Record<string, string
     ]
     let handle: unknown
     try {
-      [handle] = await bus.call(DEST, PATH, CHOOSER, 'OpenFile', 'ssa{sv}', ['', folder ? '选择文件夹' : '选择文件', options])
+      [handle] = await bus.call(DEST, PATH, CHOOSER, 'OpenFile', 'ssa{sv}', ['', folder ? T.picker.folder : T.picker.files, options])
     } catch (e) {
       throw missing('打不开窗口', e)
     }

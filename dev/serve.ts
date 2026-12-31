@@ -19,6 +19,7 @@ const SHIM = `
   window.__refused = 0
   const times = []
   window.orca = {
+    locale: new URLSearchParams(location.search).get('locale') ?? 'zh-CN',
     on: () => ({ dispose() {} }),
     plugin: {
       on(ev, cb) { (on[ev] ??= []).push(cb); return { dispose() {} } },

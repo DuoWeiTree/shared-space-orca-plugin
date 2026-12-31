@@ -3,13 +3,14 @@ import dns from 'node:dns'
 import os from 'node:os'
 import path from 'node:path'
 import type { OrcaWorkerApi } from 'orca/worker'
-import type { ConnState, ListAnswer, ListPage, ManageAnswer, TransferState, UiState } from './protocol.ts'
+import { ROOT, type ConnState, type ListAnswer, type ListPage, type ManageAnswer, type TransferState, type UiState } from './protocol.ts'
 import { createCommands } from './worker/agent/commands.ts'
 import { serveAgent } from './worker/agent/server.ts'
 import { SKILL } from './worker/agent/skill-link.ts'
 import { createSkill } from './worker/agent/skill.ts'
 import { createConfig } from './worker/config.ts'
 import { createConnection, toFail } from './worker/connection.ts'
+import { createLanguage, systemLocale } from './worker/language.ts'
 import { createLog, describeError, errorCode } from './worker/log.ts'
 import { createManager, type Where } from './worker/manage/manager.ts'
 import { createRouter, readSystemProxy, type ProxySettings } from './worker/net/route.ts'
@@ -46,6 +47,11 @@ export default function activate(orca: OrcaWorkerApi): void {
   const log = createLog({ dir: path.join(dataDir, 'logs'), echo: (line) => orca.log(line) })
   const version = readVersion(log) // 启动时读一次：更新换了文件，也还是正在跑的这一版
   log.info('worker.start', { version, pid: process.pid, node: process.versions.node, bun: process.versions.bun, platform: `${os.platform()} ${os.release()}`, dataDir, granted: orca.grantedCapabilities })
+
+  const language = createLanguage({
+    dir: dataDir, log, system: () => systemLocale(process.env, process.platform),
+    onChange: () => { orca.panels.post('language.changed', language.get()); showStatus() }
+  })
 
   // ---------- 代理 ----------
   let proxyCache: { at: number; settings: Promise<ProxySettings> } | null = null
@@ -188,7 +194,11 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     })
 
-  handle('conn.get', () => ({ version, state: connection.state(), ui, transfers: transfers(), manage: manager.state(), skill: skill.state() }))
+  handle('conn.get', (input) => {
+    language.report(input?.locale)
+    return { language: language.get(), version, state: connection.state(), ui, transfers: transfers(), manage: manager.state(), skill: skill.state() }
+  })
+  handle('language.set', (input) => ({ saved: language.set(input.language, input.locale) }))
   handle('conn.save', (input) => connection.save(input))
   handle('conn.retry', () => {
     proxyCache = null
@@ -238,7 +248,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   const placeOf = ({ rev, path: folder }: { rev: number; path: string }) => {
     const active = connection.active()
     if (!active || active.rev !== rev) throw Object.assign(new Error('连接已经换过了'), { code: 'SS_STALE' })
-    return { current: { ref: active.ref, conn: active.conn }, base: active.base + folder, label: folder.split('/').at(-2) ?? '全部文件' }
+    return { current: { ref: active.ref, conn: active.conn }, base: active.base + folder, label: folder.split('/').at(-2) ?? ROOT }
   }
   /** 正在改名或删除的文件夹，不往里传，也不从里面下载。 */
   const inManage = (current: Current, keys: string[], around = false) => {

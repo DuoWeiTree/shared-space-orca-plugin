@@ -1,4 +1,8 @@
 // 面板和后台之间的约定，只在这里声明一次。
+import type { Language } from './i18n/index.ts'
+
+/** 共享空间的最外层，当目标文件夹的名字用。文件夹名里不会有斜杠；显示成什么字由看的那一边定。 */
+export const ROOT = '/'
 
 export type ConnInput = {
   endpoint: string
@@ -129,7 +133,7 @@ export type TransferView = {
   name: string
   /** 存储里的位置（完整前缀），面板靠它判断要不要刷新列表。 */
   remote: string
-  /** 上传：目标文件夹的名字。下载：存成的名字。 */
+  /** 上传：目标文件夹的名字，最外层是 ROOT。下载：存成的名字。 */
   target: string
   status: TransferStatus
   bytes: number
@@ -147,7 +151,7 @@ export type Conflict = {
   task: string
   file: number
   name: string
-  /** 放进哪个文件夹。 */
+  /** 放进哪个文件夹，最外层是 ROOT。 */
   target: string
   old: { size: number; mtime: number }
   new: { size: number; mtime: number }
@@ -217,7 +221,10 @@ export type ManageAnswer = { ok: true } | { ok: false; fail: ManageFail }
 
 declare module 'orca' {
   interface PluginRequests {
-    'conn.get': { output: { version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null; skill: SkillState } }
+    /** 面板打开时顺便说一声 Orca 现在用什么语言，状态栏和选择窗口跟着用。 */
+    'conn.get': { input: { locale: string }; output: { language: Language; version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null; skill: SkillState } }
+    /** 换界面语言，马上生效。saved 是有没有记下来。 */
+    'language.set': { input: { language: Language; locale: string }; output: { saved: boolean } }
     /** 装上或移除 AI 技能，马上生效。 */
     'skill.set': { input: { install: boolean }; output: SkillState }
     'conn.save': { input: ConnInput; output: SaveAnswer }
@@ -250,6 +257,7 @@ declare module 'orca' {
     'conn.changed': ConnState & { version: Version }
     'transfer.changed': TransferState
     'skill.changed': SkillState
+    'language.changed': Language
     'manage.changed': ManageView | null
     'manage.note': ManageNote
     /** 选择窗口打不开之类，说一句就行的事。cant-write：插件的数据文件夹写不了；no-path：点了确定但没有本机路径；not-started：选好了但没能开始传。 */

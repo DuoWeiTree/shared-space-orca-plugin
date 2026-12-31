@@ -1,8 +1,8 @@
 {
   "manifestVersion": 2,
   "id": "shared-space",
-  "name": "共享空间",
-  "version": "0.2.3",
+  "name": "共享空间 Shared Space",
+  "version": "0.3.0",
   "description": "在 Orca 里浏览、上传、下载团队共用的文件，支持 RustFS、Amazon S3、Cloudflare R2 等兼容 S3 的存储。Browse, upload and download your team's files in Orca, on S3-compatible storage such as RustFS, Amazon S3 and Cloudflare R2.",
   "license": "MIT",
   "repository": "https://github.com/DuoWeiTree/shared-space-orca-plugin",
@@ -23,7 +23,7 @@
     "panels": [
       {
         "id": "files",
-        "title": "共享空间",
+        "title": "共享空间 Shared Space",
         "icon": "folder",
         "entry": "src/panel/panel.html",
         "ui": "html",
@@ -31,7 +31,7 @@
       }
     ],
     "statusBarItems": [
-      { "id": "status", "icon": "cloud", "tone": "neutral", "tooltip": "共享空间：还没连接" }
+      { "id": "status", "icon": "cloud", "tone": "neutral", "tooltip": "共享空间 Shared Space：还没连接 / Not connected yet" }
     ]
   },
   "capabilities": [{ "kind": "secrets:own" }]

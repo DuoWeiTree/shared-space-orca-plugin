@@ -1,8 +1,8 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
   <head>
     <meta charset="utf-8" />
-    <title>共享空间</title>
+    <title>Shared Space</title>
     <link rel="stylesheet" href="./panel.css" />
   </head>
   <body>
@@ -11,23 +11,23 @@
       <div id="notices"></div>
       <div id="drawer"></div>
       <div id="full" class="setup-scroll" hidden></div>
-      <section class="file-shell" id="files" aria-label="文件" hidden>
+      <section class="file-shell" id="files" hidden>
         <div id="selectBar" hidden></div>
         <div class="file-toolbar" id="toolbar">
           <div class="crumb-row">
             <div id="crumbs" style="display: contents"></div>
             <div class="toolbar-actions">
-              <button type="button" class="btn btn-primary btn-xs btn-upload-primary" id="uploadBtn" data-act="upload-menu" aria-haspopup="menu" aria-label="上传" aria-describedby="uploadHint"></button>
-              <button type="button" class="icon-btn icon-btn-sm" id="newFolderBtn" data-act="new-folder" aria-label="新建文件夹" data-tip="新建文件夹"></button>
-              <button type="button" class="icon-btn icon-btn-sm" id="sortBtn" data-act="sort-menu" aria-haspopup="menu" aria-label="排序方式"></button>
+              <button type="button" class="btn btn-primary btn-xs btn-upload-primary" id="uploadBtn" data-act="upload-menu" aria-haspopup="menu" aria-describedby="uploadHint"></button>
+              <button type="button" class="icon-btn icon-btn-sm" id="newFolderBtn" data-act="new-folder"></button>
+              <button type="button" class="icon-btn icon-btn-sm" id="sortBtn" data-act="sort-menu" aria-haspopup="menu"></button>
             </div>
           </div>
           <div class="filter-row">
             <div class="search-box">
               <span class="search-icon" id="searchIcon"></span>
-              <input id="filterInput" class="search-input" type="text" placeholder="筛选当前文件夹…" aria-label="筛选当前文件夹" autocomplete="off" spellcheck="false" />
+              <input id="filterInput" class="search-input" type="text" autocomplete="off" spellcheck="false" />
               <span class="search-spin" id="filterSpin" hidden><span class="spinner" style="width: 12px; height: 12px"></span></span>
-              <button type="button" class="search-clear" id="filterClear" data-act="clear-filter" aria-label="清空筛选" hidden></button>
+              <button type="button" class="search-clear" id="filterClear" data-act="clear-filter" hidden></button>
             </div>
           </div>
         </div>
@@ -35,7 +35,7 @@
         <div class="list-col-head" id="colHead"></div>
         <div id="ops"><div id="opsEdit"></div><div id="opsBar"></div></div>
         <div id="state" class="state-stage" hidden></div>
-        <div class="file-list-wrap" id="wrap" tabindex="0" role="grid" aria-label="文件列表">
+        <div class="file-list-wrap" id="wrap" tabindex="0" role="grid">
           <div class="file-list" id="list" role="rowgroup"></div>
         </div>
         <div class="list-summary-strip tabular" id="summary"></div>

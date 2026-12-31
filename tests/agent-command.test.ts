@@ -60,7 +60,7 @@ test('命令从没启动到断开走一遍', { skip, timeout: 60_000 }, async ()
   // 没点过安装就什么都不放；点了才放，没有 .claude 的电脑也不替用户新建
   const [agents, claude] = ['.agents', '.claude'].map((d) => path.join(home, d))
   assert.deepEqual([agents, claude].map((d) => fs.existsSync(d!)), [false, false])
-  assert.equal((await o.request('conn.get')).skill.install, null)
+  assert.equal((await o.request('conn.get', { locale: 'zh-CN' })).skill.install, null)
   const on = await o.request('skill.set', { install: true })
   assert.deepEqual([on.install, on.places], [true, [{ path: path.join(agents!, 'skills/orca-shared-space'), fail: null }]])
   assert.ok(fs.readlinkSync(on.places[0].path).endsWith('/skills/orca-shared-space'))

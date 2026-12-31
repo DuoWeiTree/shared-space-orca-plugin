@@ -1,17 +1,18 @@
 // 面板入口：保存画面状态、和后台说话、处理点击和键盘。画面怎么写在 view-*.ts 里。
 // 连接和界面状态的真身在后台；页面随时可能被 Orca 换掉，重开时照后台的状态接着画。
 import { createBatch } from '../batch.ts'
+import { LANGUAGE_ROW, pickLang, setLang, T, type Language } from '../i18n/index.ts'
 import type { ConnInput, ConnState, Fail, FailKind, ListAnswer, ListPage, ManageAnswer, ManageFail, ManageNote, ManageView, Named, SavedConn, SkillState, SortBy, TransferState, UiState, Version } from '../protocol.ts'
 import { failText, manageFailText } from './copy.ts'
 import { handOver, look } from './drop.ts'
-import { childPath, copyPathOf, count, crumbsOf, kindOf, parentPath, shownName } from './format.ts'
+import { childPath, copyPathOf, count, crumbsOf, kindOf, parentPath, placeName, shownName } from './format.ts'
 import { ICONS } from './icons.ts'
 import { buildView, needsAll, newFolder, pickKey, splitItems, topOf, windowOf, type Row, type Rows } from './list-model.ts'
 import { createRequests } from './rpc.ts'
-import { appBarHtml, connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, skillHtml, skillStuck, stateCard, type FormView } from './view-conn.ts'
+import { appBarHtml, connBarHtml, drawerHtml, languageHtml, noticesHtml, setupHtml, shellHtml, skillHtml, skillStuck, stateCard, type FormView } from './view-conn.ts'
 import { changingText, manageHtml, subject } from './view-manage.ts'
 import { bigHtml, conflictHtml, dockHtml, nameOf, overlayHtml, type Big } from './view-transfer.ts'
-import { brokenHtml, colHeadHtml, crumbsHtml, deniedHtml, editRowHtml, emptyHtml, noMatchHtml, rowHtml, selectBarHtml, skeletonHtml, sortLabel, summaryHtml, UPLOAD_TIP } from './view-files.ts'
+import { brokenHtml, colHeadHtml, crumbsHtml, deniedHtml, editRowHtml, emptyHtml, noMatchHtml, rowHtml, selectBarHtml, skeletonHtml, sortLabel, summaryHtml } from './view-files.ts'
 
 const $ = (id: string) => document.getElementById(id)!
 const panel = $('panel'), wrap = $('wrap'), list = $('list'), menu = $('menu'), toast = $('toast'), tooltip = $('tooltip')
@@ -33,6 +34,7 @@ let state: ConnState | null = null
 /** 后台说的版本。还没问到是 undefined，不知道是 null。 */
 let version: Version | undefined
 let skill: SkillState | null = null
+let language: Language = 'auto'
 let skillBusy = false
 let ui = freshUi()
 let workerDown = false
@@ -61,8 +63,8 @@ let editComposing = false
 let manage: ManageView | null = null
 /** 自己这次要删的全部名字；后台只给前几个，读过好几页时要靠它就地去掉。 */
 let deleting: { path: string; items: Named[] } | null = null
-/** 没有权限的提示条。 */
-let denied: string | null = null
+/** 没有权限的提示条。存的是怎么说，换了语言跟着变。 */
+let denied: (() => string) | null = null
 
 type Dir = { path: string; rev: number; folders: string[]; files: ListPage['files']; next: string | null; stale: boolean; pages: number; loading: boolean; fail: Fail | null; moreFailed: boolean }
 const newDir = (path: string, rev: number): Dir => ({ path, rev, folders: [], files: [], next: null, stale: false, pages: 0, loading: false, fail: null, moreFailed: false })
@@ -145,16 +147,16 @@ function render(): void {
   const withBar = s === 'shell' || s === 'files'
   paint($('conn'), withBar ? connBarHtml(state!, drawer, version) : appBarHtml(version))
   paint($('notices'), withBar ? noticesHtml(state!, ui.keyNoticeSeen, retrying, denied, state!.phase === 'connected' && skill?.install === null && !drawer) : '')
-  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage), skill ? skillHtml(skill, skillBusy) : ''))
+  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage), skill ? skillHtml(skill, skillBusy) : '', languageHtml(language)))
   else paint($('drawer'), '')
 
   show('full', s !== 'files')
   show('files', s === 'files')
   $('full').className = s === 'setup' ? 'setup-scroll' : 'state-stage'
-  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!, skill && (skill.install || skillStuck(skill)) ? skillHtml(skill, skillBusy) : '')) // 断开以后也要能移除
+  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!, skill && (skill.install || skillStuck(skill)) ? skillHtml(skill, skillBusy) : '', languageHtml(language))) // 断开以后也要能移除
   else if (s === 'shell') paint($('full'), shellHtml(state!, retrying))
   else if (s === 'boot') paint($('full'), '<div class="state-card"><span class="spinner"></span></div>')
-  else if (s === 'down') paint($('full'), stateCard(ICONS.alertLg, 'warn', '后台没有启动', '请点重试。还不行的话，在 Orca 设置的插件页里把「共享空间」关掉再打开。', '<button type="button" class="btn btn-primary btn-sm" data-act="boot">重试</button>'))
+  else if (s === 'down') paint($('full'), stateCard(ICONS.alertLg, 'warn', T.conn.down, T.conn.downDesc, `<button type="button" class="btn btn-primary btn-sm" data-act="boot">${T.btn.retry}</button>`))
   else renderFiles()
 
   const dock = withBar && transfers.tasks.length > 0
@@ -190,21 +192,21 @@ function renderFiles(): void {
   wrap.classList.toggle('has-selection', selecting)
   paint($('newFolderBtn'), ICONS.folderPlus)
   ;($('newFolderBtn') as HTMLButtonElement).disabled = !online()
-  paint($('opsEdit'), edit && !edit.item ? editRowHtml('folder', { label: '新文件夹名称', ok: '创建', busy: edit.busy }) : '')
+  paint($('opsEdit'), edit && !edit.item ? editRowHtml('folder', { label: T.manage.newFolderLabel, ok: T.btn.create, busy: edit.busy }) : '')
   paintLive($('opsBar'), manage && barRow() < 0 ? manageHtml(manage, state!.conn!.bucket) : '')
   fillEdit()
   paint($('crumbs'), crumbsHtml(ui.path))
   paint($('colHead'), colHeadHtml(ui, selecting))
-  paint($('uploadBtn'), `${ICONS.upload}<span class="btn-label-hide-narrow">上传</span>`)
+  paint($('uploadBtn'), `${ICONS.upload}<span class="btn-label-hide-narrow">${T.btn.upload}</span>`)
   ;($('uploadBtn') as HTMLButtonElement).disabled = state!.phase !== 'connected'
   paint($('overlay'), over && over.row < 0 ? overlayHtml(labelOf(ui.path)) : '')
-  if (paint($('card'), big ? bigHtml(big) : transfers.conflict ? conflictHtml(transfers.conflict, transfers.conflicts - 1) : '')) {
+  if (paint($('card'), big ? bigHtml(big, labelOf(big.path)) : transfers.conflict ? conflictHtml(transfers.conflict, transfers.conflicts - 1) : '')) {
     const all = document.querySelector<HTMLInputElement>('#conflictAll')
     if (all) all.checked = applyAll
   }
   paint($('sortBtn'), ICONS.sort)
-  $('uploadBtn').dataset.tip = $('uploadHint').textContent = UPLOAD_TIP
-  $('sortBtn').dataset.tip = `排序：${sortLabel(ui)}`
+  $('uploadBtn').dataset.tip = $('uploadHint').textContent = T.files.uploadTip
+  $('sortBtn').dataset.tip = T.files.sortedBy(sortLabel(ui))
   paint($('searchIcon'), ICONS.search)
   paint($('filterClear'), ICONS.close)
   if (filterInput.value !== ui.filter && !composing) filterInput.value = ui.filter
@@ -213,13 +215,13 @@ function renderFiles(): void {
 
   const strip = incomplete() && !dir.moreFailed
   show('strip', strip)
-  if (strip) paint($('strip'), `<span class="spinner" style="width:12px;height:12px"></span><span>${ui.filter.trim() ? '正在筛选' : '正在排序'}，已读取 ${count(dir.folders.length + dir.files.length)} 项…</span>`)
+  if (strip) paint($('strip'), `<span class="spinner" style="width:12px;height:12px"></span><span>${(ui.filter.trim() ? T.files.filtering : T.files.sorting)(count(dir.folders.length + dir.files.length))}</span>`)
 
   let card = ''
   if (dir.fail) {
     const t = failText(dir.fail, state!.conn!.bucket)
-    card = dir.fail.kind === 'denied' ? deniedHtml(dir.path) : brokenHtml(dir.path, '没能打开这个文件夹', state!.phase === 'reconnecting' ? '网络断开了，连上后会自动打开。' : t.desc)
-  } else if (incomplete() && dir.moreFailed) card = brokenHtml(dir.path, '没能读完这个文件夹', '要读完全部内容才能排序和筛选，请重试。')
+    card = dir.fail.kind === 'denied' ? deniedHtml(dir.path) : brokenHtml(dir.path, T.files.broken, state!.phase === 'reconnecting' ? T.files.brokenOffline : t.desc)
+  } else if (incomplete() && dir.moreFailed) card = brokenHtml(dir.path, T.files.unread, T.files.unreadDesc)
   else if (!waiting() && rows.length === 0 && dir.next === null) card = ui.filter.trim() ? noMatchHtml(ui.filter.trim()) : emptyHtml(dir.path)
   show('state', card !== '')
   show('wrap', card === '')
@@ -257,7 +259,7 @@ function renderRows(again = true): void {
   paint(list, rows.slice(w.from, w.to).map((r, i) => {
     const at = w.from + i
     const html = editing === pickKey(r)
-      ? editRowHtml(r.folder ? 'folder' : kindOf(r.name), { label: '重命名', ok: '确定', busy: edit!.busy, height: r.folder ? height.folder : height.file })
+      ? editRowHtml(r.folder ? 'folder' : kindOf(r.name), { label: T.manage.renameLabel, ok: T.btn.confirm, busy: edit!.busy, height: r.folder ? height.folder : height.file })
       : rowHtml(r, at, at === focused, now, at === over?.row, picked.has(pickKey(r)))
     return at === g.extra?.row ? `${html}<div class="bar-slot" id="rowBar"></div>` : html
   }).join(''))
@@ -327,7 +329,7 @@ function applyState(next: ConnState): void {
   workerDown = false
   if (next.conn && before?.conn && spaceOf(before.conn) !== spaceOf(next.conn)) Object.assign(ui, { path: '', filter: '' })
   if (before?.rev !== next.rev) { big = null; denied = null; edit = null; picked.clear() }
-  if (before?.phase === 'reconnecting' && next.phase === 'connected' && before.rev === next.rev) say('网络已恢复，重新连上了')
+  if (before?.phase === 'reconnecting' && next.phase === 'connected' && before.rev === next.rev) say(T.conn.back)
   if (next.fail?.kind === 'no-secret' && before?.fail?.kind !== 'no-secret') form = next.conn ? formOf(next.conn) : newForm(blank())
   const readable = next.phase === 'connected' || next.phase === 'reconnecting'
   if (readable && dir.rev !== next.rev) return void load(ui.path)
@@ -413,7 +415,7 @@ function fill(): void {
 
 function go(path: string): void {
   if (path === ui.path) {
-    void load(path, true).then((ok) => { if (ok && !dir.stale) say('已刷新') })
+    void load(path, true).then((ok) => { if (ok && !dir.stale) say(T.files.refreshed) })
     return
   }
   leave()
@@ -434,11 +436,50 @@ function arrange(change: Partial<UiState>, wait = 0): void {
 }
 const sortBy = (k: SortBy) => arrange(ui.sortBy === k ? { sortDir: ui.sortDir === 'asc' ? 'desc' : 'asc' } : { sortBy: k, sortDir: 'asc' })
 
+// ---------- 语言 ----------
+/** Orca 现在的界面语言。面板里拿不到时看浏览器的。 */
+const localeOf = (): string => orca.locale || navigator.language
+/** 换成这种语言，并改好 panel.html 里写死的那些控件；其余的靠 render 重画。 */
+function useLanguage(next: Language): void {
+  language = next
+  setLang(pickLang(next, localeOf()))
+  document.documentElement.lang = pickLang(next, localeOf()) === 'zh' ? 'zh-CN' : 'en'
+  document.title = T.app
+  const labels = { files: T.files.region, uploadBtn: T.btn.upload, newFolderBtn: T.btn.newFolder, sortBtn: T.files.sort, filterInput: T.files.filter, filterClear: T.btn.clearFilter, wrap: T.files.list }
+  for (const [id, text] of Object.entries(labels)) $(id).setAttribute('aria-label', text)
+  $('newFolderBtn').dataset.tip = T.btn.newFolder
+  filterInput.placeholder = T.files.filterHint
+}
+/** Orca 换了界面语言时没有通知，所以面板每次露出来都看一眼。 */
+let toldLocale = localeOf()
+function checkLocale(): void {
+  if (document.hidden || localeOf() === toldLocale) return
+  toldLocale = localeOf()
+  useLanguage(language)
+  render()
+  void refreshState()
+}
+document.addEventListener('visibilitychange', checkLocale)
+window.addEventListener('focus', checkLocale)
+async function setLanguage(next: Language): Promise<void> {
+  if (next === language) return
+  toast.classList.remove('show') // 还是上一种语言写的
+  useLanguage(next)
+  render()
+  try {
+    if (!(await request('language.set', { language: next, locale: localeOf() })).saved) say(T.language.notSaved, 5_000)
+  } catch (e) {
+    log('语言没记下来', e)
+    say(T.noAnswer)
+  }
+}
+
 async function refreshState(): Promise<void> {
   try {
-    const got = await request('conn.get')
+    const got = await request('conn.get', { locale: localeOf() })
     version = got.version
     skill = got.skill
+    useLanguage(got.language)
     applyTransfers(got.transfers)
     applyState(got.state)
     applyManage(got.manage)
@@ -454,9 +495,10 @@ async function boot(): Promise<void> {
   workerDown = false
   render()
   try {
-    const got = await request('conn.get')
+    const got = await request('conn.get', { locale: localeOf() })
     version = got.version
     skill = got.skill
+    useLanguage(got.language)
     ui = got.ui
     const { draft } = ui
     if (draft) form = newForm(draft)
@@ -476,18 +518,18 @@ async function boot(): Promise<void> {
 }
 
 // ---------- 填写和修改连接 ----------
-const NEEDED: [keyof ConnInput, string][] = [['endpoint', '地址'], ['bucket', '存储桶'], ['accessKey', '访问密钥'], ['secretKey', '私有密钥']]
+const NEEDED = ['endpoint', 'bucket', 'accessKey', 'secretKey'] as const
 const ABOUT_ADDRESS: ReadonlySet<FailKind> = new Set(['address', 'dns', 'refused', 'timeout', 'scheme', 'not-s3', 'tls'])
 
 async function submit(): Promise<void> {
   if (form.checking || !state) return
   const editing = drawer
   const input: ConnInput = { ...form.draft, secretKey: secret }
-  const lacking = NEEDED.filter(([k]) => input[k].trim() === '' && !(k === 'secretKey' && editing && !form.replacing))
+  const lacking = NEEDED.filter((k) => input[k].trim() === '' && !(k === 'secretKey' && editing && !form.replacing))
   if (lacking.length > 0) {
-    Object.assign(form, { problem: `还没填：${lacking.map(([, label]) => label).join('、')}`, bad: new Set(lacking.map(([k]) => k)) })
+    Object.assign(form, { problem: () => T.conn.missing(lacking.map((k) => T.conn[k]).join(T.comma)), bad: new Set(lacking) })
     render()
-    $(lacking[0]![0] === 'secretKey' ? 'f-secret' : `f-${lacking[0]![0]}`).focus()
+    $(lacking[0] === 'secretKey' ? 'f-secret' : `f-${lacking[0]}`).focus()
     return
   }
   const mine = form
@@ -504,18 +546,18 @@ async function submit(): Promise<void> {
       ui.keyNoticeSeen = false
       applyState(a.state)
       saveUi()
-      say(a.startFolderEmpty ? '已连上。起始文件夹里还没有文件，请确认没有填错' : editing ? '新设置已立即生效' : '已连上共享空间', a.startFolderEmpty ? 5000 : undefined)
+      say(a.startFolderEmpty ? T.conn.doneEmpty : editing ? T.conn.applied : T.conn.done, a.startFolderEmpty ? 5000 : undefined)
       return
     }
     if (!a.superseded) {
-      form.problem = failText(a.fail, input.bucket).short
+      form.problem = () => failText(a.fail, input.bucket).short
       form.bad = new Set(ABOUT_ADDRESS.has(a.fail.kind) ? ['endpoint'] : a.fail.kind === 'bucket' ? ['bucket'] : a.fail.kind === 'auth' ? ['accessKey', 'secretKey'] : a.fail.kind === 'no-secret' ? ['secretKey'] : [])
       if (a.fail.kind === 'denied') form.advOpen = true
     }
   } catch (e) {
     log('检查连接出错', e)
     form.checking = false
-    form.problem = '后台没有回应，请再试一次'
+    form.problem = () => T.noAnswer
   }
   render()
 }
@@ -529,8 +571,8 @@ function openDrawer(): void {
   saveUi()
 }
 function closeDrawer(): void {
-  if (form.checking) return say('正在检查新设置，请稍等')
-  if (form.problem) say('已恢复原有连接')
+  if (form.checking) return say(T.conn.wait)
+  if (form.problem) say(T.conn.restored)
   drawer = confirming = false
   secret = ''
   form = newForm(blank())
@@ -546,11 +588,11 @@ async function setSkill(install: boolean, quiet = false): Promise<void> {
   try {
     skill = await request('skill.set', { install })
     const wrong = skill.saveFailed || skill.places.some((p) => p.fail)
-    if (wrong && !(quiet && !skill.saveFailed)) say(install ? 'AI 技能没有全部装好，原因写在设置里' : 'AI 技能没有移除干净，原因写在设置里', 5_000)
-    else if (!quiet) say(install ? 'AI 技能已安装' : 'AI 技能已移除')
+    if (wrong && !(quiet && !skill.saveFailed)) say(install ? T.skill.installedPartly : T.skill.removedPartly, 5_000)
+    else if (!quiet) say(install ? T.skill.installedNow : T.skill.removedNow)
   } catch (e) {
     log('AI 技能没改成', e)
-    say('后台没有回应，请再试一次')
+    say(T.noAnswer)
   }
   skillBusy = false
   render()
@@ -570,16 +612,16 @@ async function disconnect(): Promise<void> {
     edit = null
     picked.clear()
     applyState(a.state)
-    say(a.secretLeft ? '已断开，但密钥没能从这台电脑上删掉，请再试一次或联系管理的人' : '已断开连接', a.secretLeft ? 6000 : undefined)
+    say(a.secretLeft ? T.conn.secretLeft : T.conn.disconnected, a.secretLeft ? 6000 : undefined)
   } catch (e) {
     log('断开出错', e)
-    say('没能断开，请再试一次')
+    say(T.conn.cantDisconnect)
   }
 }
 
 // ---------- 传输 ----------
-const labelOf = (path: string) => (path === '' ? '全部文件' : shownName(crumbsOf(path).at(-1)!))
-const fine = (what: string, p: Promise<unknown>) => { p.catch((e: unknown) => { log(what, e); say('后台没有回应，请再试一次') }) }
+const labelOf = (path: string) => (path === '' ? T.allFiles : shownName(crumbsOf(path).at(-1)!))
+const fine = (what: string, p: Promise<unknown>) => { p.catch((e: unknown) => { log(what, e); say(T.noAnswer) }) }
 
 /** 正在看的文件夹里多了东西，就悄悄再读一次。读过好几页的不动，免得滚动位置跳走。 */
 let refreshTimer: ReturnType<typeof setTimeout> | undefined
@@ -615,29 +657,23 @@ function applyTransfers(next: TransferState, quiet = false): void {
       }
       if (t.status !== 'failed' || old?.status === 'failed') continue
       dockOpen = true
-      if (t.dir === 'up' && t.fail?.kind === 'denied') denied = `没有权限：无法上传到「${t.target}」`
+      if (t.dir === 'up' && t.fail?.kind === 'denied') denied = () => T.transfer.cantUploadTo(placeName(t.target))
     }
     // 很小的文件可能一出现就已经传完，也要算上。
     const ended = batch.live.length > 0 ? [] : next.tasks.filter((t) => last.has(t.id) || !before.has(t.id))
     if (ended.length > 0) {
       const failed = ended.filter((t) => t.status === 'failed').length
       const [one] = ended
-      if (failed > 0) say(`${failed} 项没有传成，点下面看原因`, 4_000)
-      else if (ended.length === 1) say(one!.dir === 'up' ? `已上传：${nameOf(one!)}` : `已存到「下载」：${one!.target}`)
-      else say(`${ended.length} 项都传完了`)
+      if (failed > 0) say(T.transfer.someNotDone(failed), 4_000)
+      else if (ended.length === 1) say(one!.dir === 'up' ? T.transfer.uploaded(nameOf(one!)) : T.transfer.savedAs(one!.target))
+      else say(T.transfer.allDone(ended.length))
     }
   }
   if (next.tasks.length === 0) dockOpen = false
   render()
 }
 
-const PICK_TEXT = {
-  'no-picker': '这台电脑打不开选择窗口，请装上 zenity 或 kdialog，或直接把文件拖进来',
-  'pick-failed': '选择窗口出错了，请再试一次。20 MB 以内可以直接拖进来',
-  'cant-write': '插件的数据文件夹写不进去，请检查磁盘空间和权限',
-  'no-path': '选的位置不在这台电脑的磁盘上，请先复制到电脑里再上传',
-  'not-started': '选好了，但没能开始上传，请再选一次'
-}
+const PICK_TEXT = { 'no-picker': 'noPicker', 'pick-failed': 'pickFailed', 'cant-write': 'cantWrite', 'no-path': 'noPath', 'not-started': 'notStarted' } as const
 let againUntil = 0
 /** 回答有没有去开窗口。上一个窗口还没关时先说一声，再点一次才重开。 */
 function pickFiles(folder: boolean, at = { rev: state!.rev, path: ui.path }): boolean {
@@ -645,7 +681,7 @@ function pickFiles(folder: boolean, at = { rev: state!.rev, path: ui.path }): bo
   const again = transfers.picking
   if (again && Date.now() > againUntil) {
     againUntil = Date.now() + 15_000
-    say('上一个选择窗口还没关。找不到它就再点一次，会重新打开', 6_000)
+    say(T.transfer.pickerOpen, 6_000)
     return false
   }
   againUntil = 0
@@ -653,12 +689,12 @@ function pickFiles(folder: boolean, at = { rev: state!.rev, path: ui.path }): bo
   return true
 }
 const uploadMenu = (anchor: HTMLElement) => openMenu(anchor, [
-  { html: `<span class="menu-item-left">${ICONS.doc}<span>上传文件</span></span>`, run: () => pickFiles(false) },
-  { html: `<span class="menu-item-left">${ICONS.folder}<span>上传文件夹</span></span>`, run: () => pickFiles(true) }
+  { html: `<span class="menu-item-left">${ICONS.doc}<span>${T.files.menu.uploadFiles}</span></span>`, run: () => pickFiles(false) },
+  { html: `<span class="menu-item-left">${ICONS.folder}<span>${T.files.menu.uploadFolder}</span></span>`, run: () => pickFiles(true) }
 ])
 function download(items: Named[]): void {
-  if (!online()) return say('网络断开了，连上后再下载')
-  say(items.length === 1 ? `开始下载：${shownName(items[0]!.name)}` : `开始下载 ${items.length} 项`)
+  if (!online()) return say(T.transfer.downloadOffline)
+  say(items.length === 1 ? T.transfer.downloading(shownName(items[0]!.name)) : T.transfer.downloadingMany(items.length))
   const at = { rev: state!.rev, path: dir.path }
   for (const part of splitItems(items.map(({ name, folder }) => ({ name, folder })))) fine('下载没开始', request('transfer.download', { ...at, items: part }))
 }
@@ -668,7 +704,7 @@ function resolve(action: 'replace' | 'both' | 'skip', all = applyAll): void {
   const n = all ? conflicts : 1
   applyAll = false
   fine('重名没处理成', request('transfer.resolve', { task: c.task, file: c.file, action, all }))
-  say(action === 'skip' ? `已跳过 ${n} 个重名文件` : action === 'replace' ? `将替换 ${n} 个文件并上传` : `已保留两者并上传 ${n} 个文件`)
+  say((action === 'skip' ? T.transfer.skipped : action === 'replace' ? T.transfer.replacing : T.transfer.keptBoth)(n))
 }
 
 async function dropped(entries: FileSystemEntry[], path: string): Promise<void> {
@@ -679,11 +715,11 @@ async function dropped(entries: FileSystemEntry[], path: string): Promise<void> 
     d = await look(entries)
   } catch (e) {
     log('拖进来的东西读不了', e)
-    return say('没读完，请再拖一次', 4_000)
+    return say(T.transfer.unread, 4_000)
   }
   if (d.big) {
     if (state?.rev !== to.rev) return
-    big = { ...to, label: labelOf(path), files: d.files, folders: d.folders }
+    big = { ...to, files: d.files, folders: d.folders }
     return render()
   }
   try {
@@ -692,7 +728,7 @@ async function dropped(entries: FileSystemEntry[], path: string): Promise<void> 
     log('没把内容交完', e)
     if (blocked(path)) return
     // 清单里会标出「没读完」；自己点了取消的不用再说
-    if (!transfers.tasks.some((t) => t.fail?.kind === 'unread' || t.name === d.name)) say('没读完，请再拖一次', 4_000)
+    if (!transfers.tasks.some((t) => t.fail?.kind === 'unread' || t.name === d.name)) say(T.transfer.unread, 4_000)
   }
 }
 
@@ -721,7 +757,7 @@ document.addEventListener('drop', (e) => {
   setOver(null)
   // 这一步只能在事件里做，过后浏览器就不给了。
   const entries = [...e.dataTransfer!.items].map((x) => x.webkitGetAsEntry()).filter((x) => x !== null)
-  if (row === null) return say('连上共享空间后才能上传')
+  if (row === null) return say(T.transfer.connectFirst)
   if (entries.length > 0) void dropped(entries, row < 0 ? ui.path : childPath(dir.path, rows[row]!.name))
 })
 
@@ -736,21 +772,21 @@ function blocked(path: string): boolean {
   if (!manage || (manage.phase !== 'running' && manage.phase !== 'stopped')) return false
   const roots = [...manage.items.filter((x) => x.folder).map((x) => x.name), ...(manage.to !== null && manage.items[0]!.folder ? [manage.to] : [])]
   if (!roots.some((name) => path.startsWith(childPath(manage!.path, name)))) return false
-  say('这个文件夹正在改名或删除，等做完再传', 4_000)
+  say(T.transfer.inManage, 4_000)
   return true
 }
 /** 一次只做一件。正在做的、停在半路的，要先了结。 */
 function occupied(): boolean {
-  if (!online()) { say('网络断开了，连上后再试'); return true }
+  if (!online()) { say(T.manage.offline); return true }
   if (manage?.phase === 'running' || manage?.phase === 'stopped' || (manage?.phase === 'counting' && manage.kind === 'rename')) {
-    say(manage.phase === 'stopped' ? '上一件停在半路，请先处理它' : '正在改名或删除，等做完再试', 4_000)
+    say(manage.phase === 'stopped' ? T.manage.settleFirst : T.manageFail.inManage, 4_000)
     return true
   }
   return false
 }
 const asking = (v: ManageView | null) => v?.kind === 'delete' && (v.phase === 'counting' || v.phase === 'confirm')
 const tell = (id: string, act: 'confirm' | 'cancel' | 'resume' | 'undo' | 'dismiss') =>
-  fine('没做成', request('manage.act', { id, act }).then((a) => { if (!a.ok && a.fail.kind !== 'gone' && a.fail.kind !== 'not-ready') refuse(a.fail, '没有做') }))
+  fine('没做成', request('manage.act', { id, act }).then((a) => { if (!a.ok && a.fail.kind !== 'gone' && a.fail.kind !== 'not-ready') refuse(a.fail, (how) => T.manage[how].act) }))
 function cancelAsking(): void {
   if (!manage || !asking(manage)) return
   tell(manage.id, 'cancel')
@@ -764,9 +800,9 @@ function leave(): void {
   cancelAsking()
 }
 /** 没做成，说为什么。没有权限的另外留一条，免得一闪就过去了。 */
-function refuse(fail: ManageFail, what: string): void {
-  if (fail.kind === 'denied') { denied = `没有权限：${what.replace(/^没有/, '无法')}`; say('没有权限') }
-  else say(`${what}：${manageFailText(fail, state?.conn?.bucket ?? '')}`, 5_000)
+function refuse(fail: ManageFail, what: (how: 'not' | 'cant') => string): void {
+  if (fail.kind === 'denied') { denied = () => what('cant'); say(T.manage.denied) }
+  else say(what('not') + T.colon + manageFailText(fail, state?.conn?.bucket ?? ''), 5_000)
   render()
 }
 
@@ -774,7 +810,7 @@ function startEdit(item: Row | null): void {
   if (occupied()) return
   cancelAsking()
   picked.clear()
-  edit = { item, value: item ? item.name : '新建文件夹', busy: false }
+  edit = { item, value: item ? item.name : T.btn.newFolder, busy: false }
   if (item) focusRow(rows.indexOf(item))
   render()
   const dot = item && !item.folder ? item.name.lastIndexOf('.') : 0
@@ -800,11 +836,11 @@ async function commitEdit(): Promise<void> {
   } catch (e) {
     log('名字没交上去', e)
     if (edit === mine) mine.busy = false
-    say('后台没有回应，请再试一次')
+    say(T.noAnswer)
     return render()
   }
   mine.busy = false
-  const what = item ? `没有重命名「${shownName(item.name)}」` : `没有新建文件夹「${value}」`
+  const what = (how: 'not' | 'cant') => (item ? T.manage[how].rename(shownName(item.name)) : T.manage[how].mkdir(value))
   if (!a.ok) {
     const { fail } = a
     if (edit !== mine) return refuse(fail, what)
@@ -812,14 +848,14 @@ async function commitEdit(): Promise<void> {
     if (fail.kind === 'exists' || fail.kind === 'bad-name') {
       render()
       focusEdit(0, mine.value.length)
-      return say(fail.kind === 'exists' ? `已经有「${value}」了，请换个名字` : manageFailText(fail, ''), 4_000)
+      return say(fail.kind === 'exists' ? T.manage.exists(value) : manageFailText(fail, ''), 4_000)
     }
     stopEdit()
     return refuse(fail, what)
   }
   if (edit === mine) stopEdit()
   if (item) return // 改得怎样，后台会接着说
-  say(`已新建文件夹「${value}」`)
+  say(T.manage.created(value))
   if (state.rev === at.rev && dir.path === at.path) { putName({ name: value, folder: true, size: 0, mtime: 0 }); rebuild(); showRow(`${value}/`) }
 }
 
@@ -852,10 +888,10 @@ function askDelete(items: Named[]): void {
   if (items.length === 0 || occupied()) return
   edit = null
   const list = items.map(({ name, folder }) => ({ name, folder }))
-  if (splitItems(list).length > 1) return say('一次选得太多了，请分几次删', 4_000)
+  if (splitItems(list).length > 1) return say(T.manage.tooMany, 4_000)
   deleting = { path: dir.path, items: list }
   const at = { rev: state!.rev, path: dir.path }
-  const what = list.length === 1 ? `没有删除「${shownName(list[0]!.name)}」` : `没有删除已选的 ${count(list.length)} 项`
+  const what = (how: 'not' | 'cant') => (list.length === 1 ? T.manage[how].delete(shownName(list[0]!.name)) : T.manage[how].deleteMany(count(list.length)))
   fine('删除没开始', request('manage.count', { ...at, items: list }).then((a) => { if (!a.ok) refuse(a.fail, what) }))
 }
 
@@ -907,15 +943,15 @@ function applyManage(next: ManageView | null): void {
 }
 function noteManage(n: ManageNote): void {
   if (manage && manage.kind === n.op) manage = null
-  const what = subject(n)
+  const what = () => subject(n)
   if (n.kind === 'failed') {
-    refuse(n.fail!, n.op === 'rename' ? `没有重命名「${what}」` : `没有删除「${what}」`)
+    refuse(n.fail!, (how) => (n.op === 'rename' ? T.manage[how].rename(what()) : T.manage[how].delete(what())))
     if (n.fail!.kind === 'gone' && dir.path === n.path) void load(ui.path, true)
     return
   }
-  if (n.kind === 'undone') say(`已撤回，「${what}」还是原来的名字`)
-  else if (n.kind === 'renamed') say(`已重命名为「${n.to}」`)
-  else say(n.count > 1 ? `已删除 ${count(n.count)} 项` : `已删除「${what}」`)
+  if (n.kind === 'undone') say(T.manage.undoneNote(what()))
+  else if (n.kind === 'renamed') say(T.manage.renamedNote(n.to!))
+  else say(n.count > 1 ? T.manage.deletedManyNote(count(n.count)) : T.manage.deletedNote(what()))
   if (n.rev === state?.rev && n.kind === 'undone') { if (dir.path === n.path) refreshSoon() }
   else if (n.rev === state?.rev) settle({ kind: n.op, path: n.path, items: n.op === 'delete' && deleting?.path === n.path ? deleting.items : n.items, to: n.to }, true)
   render()
@@ -934,7 +970,7 @@ async function retry(): Promise<void> {
     applyState(await request('conn.retry'))
   } catch (e) {
     log('重试出错', e)
-    say('后台没有回应，请再试一次')
+    say(T.noAnswer)
   }
   retrying = false
   render()
@@ -980,11 +1016,11 @@ async function copy(text: string, done: string): Promise<void> {
   const ok = document.execCommand('copy')
   box.remove()
   had?.focus({ preventScroll: true })
-  say(ok ? done : '没能复制，请再试一次')
+  say(ok ? done : T.files.cantCopy)
 }
 const copyPath = (r: Row) => {
   const p = copyPathOf(state!.conn!, dir.path, r.folder ? `${r.name}/` : r.name)
-  return copy(p, `已复制路径：${p}`)
+  return copy(p, T.files.copied(p))
 }
 
 /** 放在锚点旁边，但不超出面板。 */
@@ -1016,16 +1052,16 @@ function closeMenu(refocus = false): void {
   hideTip() // 焦点是还回去的，不是人走过去的
 }
 const sortMenu = (anchor: HTMLElement) => openMenu(anchor, (['name', 'size', 'time'] as const).map((k) => ({
-  html: `<span class="menu-item-left">${{ name: '按名称', size: '按大小', time: '按修改时间' }[k]}</span>${ui.sortBy === k ? `<span class="menu-check">${ui.sortDir === 'asc' ? '↑' : '↓'}</span>` : ''}`,
+  html: `<span class="menu-item-left">${T.files.by[k]}</span>${ui.sortBy === k ? `<span class="menu-check">${ui.sortDir === 'asc' ? '↑' : '↓'}</span>` : ''}`,
   run: () => sortBy(k)
 })))
 const rowMenu = (anchor: HTMLElement, r: Row) => openMenu(anchor, [
-  ...(r.folder ? [{ html: `<span class="menu-item-left">${ICONS.folder}<span>打开</span></span>`, run: () => go(childPath(dir.path, r.name)) }] : []),
-  { html: `<span class="menu-item-left">${ICONS.download}<span>下载${r.folder ? '文件夹' : ''}</span></span>`, run: () => download([r]) },
-  { html: `<span class="menu-item-left">${ICONS.copy}<span>复制${r.folder ? '文件夹' : '文件'}路径</span></span>`, run: () => void copyPath(r) },
-  { html: `<span class="menu-item-left">${ICONS.checkSquare}<span>${picked.has(pickKey(r)) ? '取消选中' : '多选此项'}</span></span>`, run: () => togglePick(r) },
-  { html: `<span class="menu-item-left">${ICONS.rename}<span>重命名</span></span>`, run: () => startEdit(r), sep: true, off: !online() },
-  { html: `<span class="menu-item-left">${ICONS.trash}<span>删除</span></span>`, run: () => askDelete([r]), danger: true, off: !online() }
+  ...(r.folder ? [{ html: `<span class="menu-item-left">${ICONS.folder}<span>${T.files.menu.open}</span></span>`, run: () => go(childPath(dir.path, r.name)) }] : []),
+  { html: `<span class="menu-item-left">${ICONS.download}<span>${r.folder ? T.files.menu.downloadFolder : T.btn.download}</span></span>`, run: () => download([r]) },
+  { html: `<span class="menu-item-left">${ICONS.copy}<span>${r.folder ? T.files.menu.copyFolderPath : T.files.menu.copyFilePath}</span></span>`, run: () => void copyPath(r) },
+  { html: `<span class="menu-item-left">${ICONS.checkSquare}<span>${picked.has(pickKey(r)) ? T.files.menu.unpick : T.files.menu.pick}</span></span>`, run: () => togglePick(r) },
+  { html: `<span class="menu-item-left">${ICONS.rename}<span>${T.files.menu.rename}</span></span>`, run: () => startEdit(r), sep: true, off: !online() },
+  { html: `<span class="menu-item-left">${ICONS.trash}<span>${T.btn.remove}</span></span>`, run: () => askDelete([r]), danger: true, off: !online() }
 ])
 
 /** 点一下会重画这一行，所以每次都现找按钮。 */
@@ -1061,6 +1097,7 @@ const act: Record<string, (el: HTMLElement, row: Row | undefined) => void> = {
   'toggle-drawer': () => (drawer ? closeDrawer() : openDrawer()),
   'open-drawer': openDrawer,
   'close-drawer': closeDrawer,
+  'set-language': (el) => void setLanguage(el.dataset.language as Language),
   'skill-install': () => void setSkill(true),
   'skill-remove': () => void setSkill(false),
   'skill-no': () => void setSkill(false, true),
@@ -1100,7 +1137,7 @@ const act: Record<string, (el: HTMLElement, row: Row | undefined) => void> = {
   'toggle-dock': () => { dockOpen = !dockOpen; render() },
   'cancel-task': (el) => fine('取消不了', request('transfer.cancel', { id: el.dataset.id! })),
   'cancel-all': () => fine('取消不了', request('transfer.cancel', { id: null })),
-  'retry-task': (el) => fine('重试不了', request('transfer.retry', { id: el.dataset.id! }).then(({ ok }) => { if (!ok) say('现在连的不是原来那个共享空间，没法接着传', 4_000) })),
+  'retry-task': (el) => fine('重试不了', request('transfer.retry', { id: el.dataset.id! }).then(({ ok }) => { if (!ok) say(T.transfer.otherSpace, 4_000) })),
   'remove-task': (el) => fine('移除不了', request('transfer.clear', { id: el.dataset.id! })),
   'clear-done': () => fine('清除不了', request('transfer.clear', { id: null })),
   resolve: (el) => resolve(el.dataset.how as 'replace' | 'both' | 'skip'),
@@ -1202,6 +1239,13 @@ document.addEventListener('keydown', (e) => {
     return e.preventDefault()
   }
   const el = document.activeElement
+  if (el?.classList.contains('lang-option') && key.startsWith('Arrow')) {
+    e.preventDefault()
+    const all = LANGUAGE_ROW.options.map(([value]) => value)
+    const next = all[(all.indexOf(language) + (key === 'ArrowRight' || key === 'ArrowDown' ? 1 : all.length - 1)) % all.length]!
+    void setLanguage(next)
+    return $(`lang-${next}`).focus()
+  }
   if (key === 'Escape') {
     dismissTip()
     if (over) setOver(null)
@@ -1273,10 +1317,12 @@ plugin.on('conn.changed', ({ version: v, ...next }) => { version = v; applyState
 plugin.on('transfer.changed', (s) => applyTransfers(s))
 plugin.on('manage.changed', applyManage)
 plugin.on('manage.note', noteManage)
+plugin.on('language.changed', (next) => { useLanguage(next); render() })
 plugin.on('skill.changed', (s) => { skill = s; render() })
 plugin.on('transfer.note', ({ kind, count: n }) => {
-  if (kind === 'in-manage') return say('要传的文件夹正在改名或删除，等做完再试', 4_000)
-  if (kind === 'picked') { if (batch.live.length > 0) say(`开始上传 ${n} 项`) } // 已经传完的就不说「开始」了
-  else say(PICK_TEXT[kind], 6_000)
+  if (kind === 'in-manage') return say(T.transfer.noteInManage, 4_000)
+  if (kind === 'picked') { if (batch.live.length > 0) say(T.transfer.started(n)) } // 已经传完的就不说「开始」了
+  else say(T.transfer[PICK_TEXT[kind]], 6_000)
 })
+useLanguage(language) // 后台回话之前，先跟着 Orca
 void boot()
