@@ -57,7 +57,15 @@ test('命令从没启动到断开走一遍', { skip, timeout: 60_000 }, async ()
   await until(() => fs.existsSync(link))
   assert.equal(fs.statSync(link).mode & 0o777, 0o600)
   assert.equal(fs.statSync(path.dirname(link)).mode & 0o777, 0o700)
-  assert.ok(fs.readlinkSync(path.join(home, '.claude/skills/orca-shared-space')).endsWith('/skills/orca-shared-space'))
+  // 没点过安装就什么都不放；点了才放，没有 .claude 的电脑也不替用户新建
+  const [agents, claude] = ['.agents', '.claude'].map((d) => path.join(home, d))
+  assert.deepEqual([agents, claude].map((d) => fs.existsSync(d!)), [false, false])
+  assert.equal((await o.request('conn.get')).skill.install, null)
+  const on = await o.request('skill.set', { install: true })
+  assert.deepEqual([on.install, on.places], [true, [{ path: path.join(agents!, 'skills/orca-shared-space'), fail: null }]])
+  assert.ok(fs.readlinkSync(on.places[0].path).endsWith('/skills/orca-shared-space'))
+  assert.equal(fs.existsSync(claude!), false)
+  assert.deepEqual(o.posts.filter((p) => p.event === 'skill.changed').map((p) => p.payload), [on])
   for (const [name, sh] of shells) {
     const r = await sh('ls')
     assert.deepEqual([r.code, r.out], [1, ''], name)
@@ -109,7 +117,8 @@ test('命令从没启动到断开走一遍', { skip, timeout: 60_000 }, async ()
 
   await deactivate()
   assert.equal(fs.existsSync(link), false)
-  assert.equal(fs.existsSync(path.join(home, '.claude/skills/orca-shared-space')), false)
+  assert.equal(fs.existsSync(path.join(home, '.agents')), false, '停用时连自己新建的空文件夹一起收走')
+  assert.equal(fs.readFileSync(path.join(home, 'ai-skill.json'), 'utf8'), '{"install": true}\n', '选择还记着')
   assert.equal((await shells[0]![1]('ls')).code, 3)
 
   // 后台被强行结束后留下的旧地址

@@ -1,14 +1,14 @@
 // 面板入口：保存画面状态、和后台说话、处理点击和键盘。画面怎么写在 view-*.ts 里。
 // 连接和界面状态的真身在后台；页面随时可能被 Orca 换掉，重开时照后台的状态接着画。
 import { createBatch } from '../batch.ts'
-import type { ConnInput, ConnState, Fail, FailKind, ListAnswer, ListPage, ManageAnswer, ManageFail, ManageNote, ManageView, Named, SavedConn, SortBy, TransferState, UiState, Version } from '../protocol.ts'
+import type { ConnInput, ConnState, Fail, FailKind, ListAnswer, ListPage, ManageAnswer, ManageFail, ManageNote, ManageView, Named, SavedConn, SkillState, SortBy, TransferState, UiState, Version } from '../protocol.ts'
 import { failText, manageFailText } from './copy.ts'
 import { handOver, look } from './drop.ts'
 import { childPath, copyPathOf, count, crumbsOf, kindOf, parentPath, shownName } from './format.ts'
 import { ICONS } from './icons.ts'
 import { buildView, needsAll, newFolder, pickKey, splitItems, topOf, windowOf, type Row, type Rows } from './list-model.ts'
 import { createRequests } from './rpc.ts'
-import { appBarHtml, connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, stateCard, type FormView } from './view-conn.ts'
+import { appBarHtml, connBarHtml, drawerHtml, noticesHtml, setupHtml, shellHtml, skillHtml, skillStuck, stateCard, type FormView } from './view-conn.ts'
 import { changingText, manageHtml, subject } from './view-manage.ts'
 import { bigHtml, conflictHtml, dockHtml, nameOf, overlayHtml, type Big } from './view-transfer.ts'
 import { brokenHtml, colHeadHtml, crumbsHtml, deniedHtml, editRowHtml, emptyHtml, noMatchHtml, rowHtml, selectBarHtml, skeletonHtml, sortLabel, summaryHtml, UPLOAD_TIP } from './view-files.ts'
@@ -32,6 +32,8 @@ const freshUi = (): UiState => ({ path: '', sortBy: 'name', sortDir: 'asc', filt
 let state: ConnState | null = null
 /** 后台说的版本。还没问到是 undefined，不知道是 null。 */
 let version: Version | undefined
+let skill: SkillState | null = null
+let skillBusy = false
 let ui = freshUi()
 let workerDown = false
 /** 没起名字时后台拿桶名当名字；填写时要还原成空，不然换了桶还叫旧名字。 */
@@ -142,14 +144,14 @@ function render(): void {
   const s = screen()
   const withBar = s === 'shell' || s === 'files'
   paint($('conn'), withBar ? connBarHtml(state!, drawer, version) : appBarHtml(version))
-  paint($('notices'), withBar ? noticesHtml(state!, ui.keyNoticeSeen, retrying, denied) : '')
-  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage)))
+  paint($('notices'), withBar ? noticesHtml(state!, ui.keyNoticeSeen, retrying, denied, state!.phase === 'connected' && skill?.install === null && !drawer) : '')
+  if (withBar && drawer) paintForm($('drawer'), (f) => drawerHtml(f, confirming, state!.phase === 'connected', batch.live.length, changingText(manage), skill ? skillHtml(skill, skillBusy) : ''))
   else paint($('drawer'), '')
 
   show('full', s !== 'files')
   show('files', s === 'files')
   $('full').className = s === 'setup' ? 'setup-scroll' : 'state-stage'
-  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!))
+  if (s === 'setup') paintForm($('full'), (f) => setupHtml(f, state!, skill && (skill.install || skillStuck(skill)) ? skillHtml(skill, skillBusy) : '')) // 断开以后也要能移除
   else if (s === 'shell') paint($('full'), shellHtml(state!, retrying))
   else if (s === 'boot') paint($('full'), '<div class="state-card"><span class="spinner"></span></div>')
   else if (s === 'down') paint($('full'), stateCard(ICONS.alertLg, 'warn', '后台没有启动', '请点重试。还不行的话，在 Orca 设置的插件页里把「共享空间」关掉再打开。', '<button type="button" class="btn btn-primary btn-sm" data-act="boot">重试</button>'))
@@ -436,6 +438,7 @@ async function refreshState(): Promise<void> {
   try {
     const got = await request('conn.get')
     version = got.version
+    skill = got.skill
     applyTransfers(got.transfers)
     applyState(got.state)
     applyManage(got.manage)
@@ -453,6 +456,7 @@ async function boot(): Promise<void> {
   try {
     const got = await request('conn.get')
     version = got.version
+    skill = got.skill
     ui = got.ui
     const { draft } = ui
     if (draft) form = newForm(draft)
@@ -532,6 +536,24 @@ function closeDrawer(): void {
   form = newForm(blank())
   render()
   saveUi()
+}
+
+/** 装上或移除 AI 技能，马上生效。 */
+async function setSkill(install: boolean, quiet = false): Promise<void> {
+  if (skillBusy) return
+  skillBusy = true
+  render()
+  try {
+    skill = await request('skill.set', { install })
+    const wrong = skill.saveFailed || skill.places.some((p) => p.fail)
+    if (wrong && !(quiet && !skill.saveFailed)) say(install ? 'AI 技能没有全部装好，原因写在设置里' : 'AI 技能没有移除干净，原因写在设置里', 5_000)
+    else if (!quiet) say(install ? 'AI 技能已安装' : 'AI 技能已移除')
+  } catch (e) {
+    log('AI 技能没改成', e)
+    say('后台没有回应，请再试一次')
+  }
+  skillBusy = false
+  render()
 }
 
 async function disconnect(): Promise<void> {
@@ -1039,6 +1061,10 @@ const act: Record<string, (el: HTMLElement, row: Row | undefined) => void> = {
   'toggle-drawer': () => (drawer ? closeDrawer() : openDrawer()),
   'open-drawer': openDrawer,
   'close-drawer': closeDrawer,
+  'skill-install': () => void setSkill(true),
+  'skill-remove': () => void setSkill(false),
+  'skill-no': () => void setSkill(false, true),
+  'skill-look': () => { openDrawer(); document.querySelector('.skill-box')?.scrollIntoView({ block: 'nearest' }) },
   'toggle-adv': () => { form.advOpen = !form.advOpen; render() },
   'toggle-secret': () => { form.showSecret = !form.showSecret; render() },
   'replace-secret': () => { form.replacing = true; render(); $('f-secret').focus() },
@@ -1247,6 +1273,7 @@ plugin.on('conn.changed', ({ version: v, ...next }) => { version = v; applyState
 plugin.on('transfer.changed', (s) => applyTransfers(s))
 plugin.on('manage.changed', applyManage)
 plugin.on('manage.note', noteManage)
+plugin.on('skill.changed', (s) => { skill = s; render() })
 plugin.on('transfer.note', ({ kind, count: n }) => {
   if (kind === 'in-manage') return say('要传的文件夹正在改名或删除，等做完再试', 4_000)
   if (kind === 'picked') { if (batch.live.length > 0) say(`开始上传 ${n} 项`) } // 已经传完的就不说「开始」了

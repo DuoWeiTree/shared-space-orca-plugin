@@ -1,89 +1,143 @@
-# 共享空间 Orca 插件
+# Shared Space (共享空间) for Orca
 
-在 Orca 里直接看、传、取大家共用的文件。文件放在您自己的存储里，支持 RustFS、Amazon S3、Cloudflare R2 等兼容 S3 的存储。
+English | [简体中文](README.zh-CN.md)
 
-<img src="docs/images/2-上传.png" width="300" alt="文件列表和上传菜单">
+Browse, upload and download your team's files inside Orca. The files stay in your own S3-compatible storage.
 
-## 现在能做什么
+![Shared Space: S3 storage in Orca, drag and drop to upload](assets/store/cover.webp)
 
-- **浏览。** 按文件夹看，能筛选、排序，也能复制文件路径发给 AI。
-- **上传。** 选文件、选文件夹，或者直接拖进来。有同名文件时先问您：替换、两个都留，还是跳过。
-- **下载。** 单个文件或整个文件夹，存到电脑的「下载」里，不会盖掉已有的。
-- **断了接着传。** 断网或关掉 Orca 后，重新连上会自动接着传，不从头来。
-- **新建文件夹、改名、删除。** 删除前先数清有多少文件，再请您确认。**删除后插件里不能恢复。**
-- **让 AI 帮忙。** 电脑上的 Claude、Codex 等能替您看目录、下载、上传新文件。覆盖、改名、删除只能您自己做。做法和限制见[设计说明](docs/AI命令.md)。
+The interface is in Chinese. The pictures use made-up data.
 
-每一步怎么做、连不上怎么办，见[使用说明](docs/使用说明.md)。
+## Highlights
 
-## 要求
+### Works with S3-compatible storage
 
-- Orca 1.4.291 或更新。
-- 一个兼容 S3 的存储，和它的地址、存储桶、访问密钥、私有密钥。
-- **系统**：
-  - Linux：用过。
-  - Windows 11：0.2.1 实测过选文件、选文件夹、拖超过 20 MB 的文件上传；0.2.0 实测过拖小文件上传、下载，之后没有再测。**断了接着传、让 AI 帮忙还没有实测**，详情和帮忙试的步骤见[Windows 实测](docs/Windows实测.md)。
-  - macOS：**还没有实测**。
-- **存储**：RustFS、Amazon S3、Cloudflare R2 都实测过，几家的不同和没测到的见[对照](docs/S3和R2对照.md)。别家没有试过。
-- **让 AI 用时**：Mac 和 Linux 上要有 `curl`。
+Fill in four things: endpoint, bucket, access key and secret key. There is no server to set up and no extra account.
 
-## 安装
+Tested on **RustFS**, **Amazon S3** and **Cloudflare R2**. Other S3-compatible services should work but have not been tried. What differs between the three is in the [comparison (Chinese)](docs/S3和R2对照.md).
+
+![The connection page with endpoint, bucket, access key and secret key](assets/store/s3-storage.webp)
+
+### Drag files in to upload
+
+Drop files or whole folders onto the panel, or onto a folder in the list. If a name is already taken, you choose: replace, keep both, or skip.
+
+Dragging is meant for small files. Above 20 MB in total, you are asked to pick the files again in a system window. For large files use the upload button (上传), which runs at full speed.
+
+![Dragging a file over the panel, which shows where it will be uploaded](assets/store/drag-upload.webp)
+
+### An optional skill for your AI agents
+
+Copy a path from the panel and give it to an agent such as Claude or Codex. The skill maps the path to the right place in your storage, so the agent can:
+
+- list folders
+- download files and folders
+- upload **new** files and folders, and check progress
+
+Agents cannot overwrite, rename, move or delete. Only you can, in the panel. If a name is already taken, the agent's command stops and nothing changes.
+
+The skill is **not installed by default**. Open the connection settings (连接设置) and press Install (安装) next to AI skill (AI 技能). The same place shows the exact folders and has a Remove button (移除).
+
+![Skill commands in a terminal, next to the settings that show where the skill is installed](assets/store/agent-skill.webp)
+
+### Also included
+
+- **Resume.** After a lost connection or an Orca restart, transfers continue where they stopped.
+- **Download** single files or whole folders to your Downloads folder, without overwriting anything there.
+- **Organise.** Create folders, rename and delete. Before deleting, the panel counts the files and asks you to confirm. **Deleted files cannot be restored from the plugin.**
+
+![The Shared Space panel in Orca's right sidebar, with a file list above and the transfer queue below](assets/store/transfers.webp)
+
+## Install
+
+From the plugin directory: once the plugin is listed, open Plugins in Orca, search for Shared Space or 共享空间, and install it.
+
+From the command line:
 
 ```
 orca plugin install DuoWeiTree/shared-space-orca-plugin
 ```
 
-Linux 上如果没有 `orca` 这个命令，换成 `orca-ide`，下面也一样。
+On Linux the command may be called `orca-ide`.
 
-第一次运行不会马上装，会先列出它要的权限，并给出一条带批准码的命令。看过没问题，再运行那一条。权限应该只有两条：
+The first run installs nothing. It shows what the plugin asks for and prints a second command with an approval code. Check the list, then run that command.
 
-| 权限 | 为什么要 |
-|---|---|
-| 以您的账号在电脑上运行自己的程序 | 要连存储、读写您选的文件、打开系统的选择窗口；关掉面板后也要接着传；接收本机 AI 工具发来的命令 |
-| 在自己的加密文件里存取机密 | 存私有密钥 |
-
-另外会加一个面板、一个状态栏图标。多出别的就不要批准。
-
-装好后在 Orca 右边栏点文件夹图标，打开「共享空间」，填好 4 项设置。
-
-## 更新
+To update or remove:
 
 ```
 orca plugin update duoweitree.shared-space
-```
-
-新版没有多要权限，就不用再批准，也不用重填设置。多要了会停下来等您批准，批准前旧版照常用。
-
-## 密钥能做什么，插件就能做什么
-
-插件不管存储那边的权限，也不会替您拦。密钥能删整个桶里的文件，用插件的人就能删。给别人用之前，请先在存储那边把密钥的权限收窄，比如只给一个文件夹，不需要删的就不给删。
-
-设置里的「起始文件夹」只管插件里看得到哪里，不是权限：同一把密钥换个工具，照样能碰别处。
-
-插件只连您填的存储，会用系统里设好的代理，不往别处发数据。
-
-## 数据和卸载
-
-| 东西 | 在哪 | 卸载插件时 |
-|---|---|---|
-| 设置、没传完的记录 | home 下的 `.shared-space-orca` | 不删 |
-| 日志，保留 14 天 | home 下的 `.shared-space-orca/logs` | 不删 |
-| 私有密钥 | Orca 的机密存储，由系统密码库加密 | 删掉 |
-| 给 AI 的技能 | home 下的 `.agents/skills` 和 `.claude/skills` 里，叫 `orca-shared-space` | 停用或卸载时拿掉；插件出错时卸载可能留下[失效的链接](docs/AI命令.md#卸载后留下的断链) |
-| 下载的文件 | 电脑的「下载」文件夹 | 不删 |
-| 存储里的文件 | 您的存储 | 不删 |
-
-日志里没有密钥，但有文件名、文件位置和存储地址，不要公开贴出来。
-
-电脑上没有系统密码库时，私有密钥只留在内存里，不写进硬盘，关掉 Orca 后要重填。
-
-```
 orca plugin uninstall duoweitree.shared-space
 ```
 
-想全部清掉：先等传完或取消，在「连接设置」里点「断开连接」，再卸载，最后删掉 `.shared-space-orca` 文件夹。
+## First use
 
-## 许可
+1. Click the folder icon in Orca's right sidebar.
+2. Fill in the endpoint, bucket, access key and secret key.
+3. Press 检查并连接 (check and connect). Your files appear.
+4. Optional: install the AI skill in the connection settings.
 
-[MIT](LICENSE)。
+There is a full [user guide (Chinese)](docs/使用说明.md).
 
-没有第三方运行依赖，也没有借用别人的代码。`package.json` 里的 `@types/node` 和 `typescript` 只在开发时用。
+## Permissions, privacy and local data
+
+The plugin asks for two permissions:
+
+| Permission | Why |
+|---|---|
+| Run its own code with your user account | To reach your storage, read and write the files you choose, open the system file picker, keep transfers running when the panel is closed, and take commands from agents on this computer |
+| Store secrets in its own encrypted file | To keep your secret key |
+
+It also adds one panel and one status bar item. Do not approve anything beyond this list.
+
+**Network.** The plugin connects only to the storage you enter, through your system proxy if one is set. It sends no analytics.
+
+**Your key decides what is possible.** Anyone using the plugin can do whatever the key allows. Limit the key on the storage side before you share it. The start folder setting (起始文件夹) only changes what the panel shows; it is not a permission.
+
+**On your computer:**
+
+| What | Where | When you uninstall |
+|---|---|---|
+| Settings and unfinished transfers | `~/.shared-space-orca` | Kept |
+| Logs, 14 days | `~/.shared-space-orca/logs` | Kept |
+| Choice about the AI skill | `~/.shared-space-orca/ai-skill.json` | Kept |
+| Secret key | Orca's secret storage, encrypted with the system keychain | Deleted |
+| AI skill, only if you installed it | `~/.agents/skills/orca-shared-space`, and `~/.claude/skills/orca-shared-space` if `~/.claude` already exists | Removed |
+| Downloaded files | Your Downloads folder | Kept |
+
+- Logs contain no keys, but they do contain file names, paths and the storage address. Do not post them publicly.
+- Without a system keychain, the secret key is kept in memory only and you enter it again after restarting Orca.
+- A skill of the same name that the plugin did not put there is left alone.
+- If the plugin has crashed when you uninstall it, broken skill links can remain. See [how to delete them (Chinese)](docs/AI命令.md#卸载后留下的断链).
+
+**`ai-skill.json`** holds `{"install": true}` or `{"install": false}`. No file means not installed. Setup tools can write it before the plugin first starts, instead of pressing the button. It is read only when the plugin starts.
+
+**To remove everything:** let transfers finish or cancel them, press 断开连接 (disconnect) in the connection settings, uninstall the plugin, then delete `~/.shared-space-orca`.
+
+## Requirements and known limits
+
+- Orca 1.4.291 or later.
+- On Linux, the upload button needs a system file picker: a desktop portal, `zenity` or `kdialog`. Most desktops have one.
+- `curl` on macOS and Linux, for the AI skill only.
+
+| System | Status |
+|---|---|
+| Linux | In use. The AI skill's install, update and removal were tested in an isolated Orca with version 0.2.3 |
+| Windows 11 | 0.2.1: uploads by picking files, picking a folder and dragging more than 20 MB. 0.2.0: small drag uploads and downloads. **Resume and the AI skill have not been tested** |
+| macOS | **Not tested** |
+
+- The skill commands were tested by running them directly. A signed-in Claude or Codex using them on its own has not been tested.
+- Agents running in WSL or on a remote computer do not see the skill.
+
+## License
+
+[MIT](LICENSE). No third-party runtime dependencies.
+
+## Development
+
+```
+npm install
+npx tsc -p .
+dev/test.sh
+```
+
+The tests need Docker for a temporary RustFS. Set `BUN` to the same Bun version that Orca uses.

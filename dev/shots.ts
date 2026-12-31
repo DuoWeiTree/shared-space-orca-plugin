@@ -1,6 +1,6 @@
 // 用独立的无界面 Chrome 把面板的每个状态走一遍：真的点击和按键、断言、截图。
 // 存储是临时 RustFS，浏览器资料放临时目录；都用完就删。用法：node dev/shots.ts [输出目录]
-// 分十一份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 11 只跑其中一份。
+// 分十二份同时跑，每份有自己的存储、后台和浏览器；加第二个参数 1 到 12 只跑其中一份。
 import { execFile, spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -18,7 +18,7 @@ const PART = process.argv[3]
 if (!PART) {
   fs.rmSync(OUT, { recursive: true, force: true })
   fs.mkdirSync(OUT, { recursive: true })
-  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11'].map(async (part) => {
+  const codes = await Promise.all(['1', '2', '3', '4', '5', '6', '7', '8', '9', '10', '11', '12'].map(async (part) => {
     const child = spawn(process.execPath, [import.meta.filename, OUT, part], { stdio: ['ignore', 'pipe', 'inherit'] })
     onLeave(() => child.kill()) // 每一份自己收自己的存储、浏览器和临时文件夹
     let out = ''
@@ -99,7 +99,11 @@ Object.assign(process.env, { XDG_CONFIG_HOME: path.join(tmp, 'cfg'), PATH: `${pa
 delete process.env.DBUS_SESSION_BUS_ADDRESS
 delete process.env.XDG_RUNTIME_DIR
 
-const app = await serve({ home: path.join(tmp, 'home') })
+const home = path.join(tmp, 'home')
+fs.mkdirSync(home)
+const choice = path.join(home, 'ai-skill.json')
+if (PART !== '12') fs.writeFileSync(choice, '{"install": false}') // 只有第 12 份看 AI 技能的提示
+const app = await serve({ home })
 const b = await browser()
 fs.mkdirSync(OUT, { recursive: true })
 
@@ -1218,8 +1222,62 @@ async function part10() {
   await wire.on()
 }
 
+// ---------- AI 技能 ----------
+async function part12() {
+  const [agents, claude] = ['.agents', '.claude'].map((d) => path.join(home, d, 'skills/orca-shared-space')) as [string, string]
+  await connect()
+  expect(!fs.existsSync(choice) && !fs.existsSync(path.join(home, '.agents')) && !fs.existsSync(path.join(home, '.claude')), '没点过就什么都不放')
+  await until('轻提示', text('可以让 AI 帮忙传文件'))
+  await shot('95-技能提示', { widths: WIDTHS })
+  await click('[data-act="skill-look"]')
+  await until('设置里的技能', `${text(agents)} && !${text(claude)}`)
+  const seen = `(()=>{const d=document.querySelector('.conn-drawer').getBoundingClientRect(),f=document.querySelector('.conn-drawer-foot').getBoundingClientRect(),r=document.querySelector('.skill-head .btn').getBoundingClientRect();return r.top>=d.top&&r.bottom<=f.top+0.5})()`
+  expect(await ev(seen), '点「去看看」后，安装按钮要在看得见的地方')
+  await shot('96-技能没装', { widths: WIDTHS })
+  await click('[data-act="skill-install"]')
+  await until('装好', `document.querySelector('.skill-on') && ${text('AI 技能已安装')}`)
+  expect(fs.existsSync(path.join(agents, 'SKILL.md')) && !fs.existsSync(path.join(home, '.claude')), '只放进 .agents，不新建 .claude')
+  await sleep(2400)
+  await shot('97-技能已安装', { widths: WIDTHS })
+  await click('[data-act="skill-remove"]')
+  await until('移除', `!document.querySelector('.skill-on') && ${text('AI 技能已移除')}`)
+  expect(!fs.existsSync(path.join(home, '.agents')), '移除后不留空文件夹')
+  fs.mkdirSync(claude, { recursive: true })
+  await click('[data-act="skill-install"]')
+  await until('说清哪里没装上', `${text('这里已经有同名的')} && ${text(claude)}`)
+  await sleep(5200)
+  await shot('98-技能有一处没装上', { widths: WIDTHS })
+  await size(349, 420)
+  await shot('99-技能很矮', { dark: false })
+  await size(349, 700)
+  await click('.conn-drawer-foot-right [data-act="close-drawer"]')
+  await click('.conn-actions [aria-label="连接设置"]')
+  await click('[data-act="ask-disconnect"]')
+  await click('.inline-confirm-btns [data-act="disconnect"]')
+  await until('断开后', `${text('填好下面 4 项')} && document.querySelector('[data-act="skill-remove"]')`)
+  await sleep(2400)
+  await shot('100-断开后还能移除技能', { widths: WIDTHS })
+  await click('[data-act="skill-remove"]')
+  await until('移除了', `!document.querySelector('.skill-box')`)
+  expect(!fs.existsSync(agents) && fs.existsSync(claude), '别人的不动')
+
+  fs.rmSync(choice)
+  app.restart()
+  await open()
+  await until('填写页', text('填好下面 4 项'))
+  await fill(good)
+  await key('Enter')
+  await until('又提示', text('可以让 AI 帮忙传文件'))
+  await sleep(2400)
+  await click('[data-act="skill-no"]')
+  await until('关掉提示', `!${text('可以让 AI 帮忙传文件')}`)
+  await open()
+  await until('再打开', text('说明.docx'))
+  expect(!(await ev(text('可以让 AI 帮忙传文件'))) && fs.readFileSync(choice, 'utf8').includes('false'), '关掉后不再出现')
+}
+
 try {
-  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10, 11: part11 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11]()
+  await { 1: part1, 2: part2, 3: part3, 4: part4, 5: part5, 6: part6, 7: part7, 8: part8, 9: part9, 10: part10, 11: part11, 12: part12 }[Number(PART) as 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12]()
 } catch (e) {
   problems.push(`中断：${(e as Error).stack}`)
   console.log('当时画面：', await ev(`document.getElementById('panel')?.innerText.slice(0,500)`).catch(() => '看不到'))

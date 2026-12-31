@@ -8,6 +8,7 @@ import os from 'node:os'
 import path from 'node:path'
 import { after, before, test } from 'node:test'
 import { cable, call, encodeKey, makeBucket, putAll, rustfsMissing, startRustfs, type Rustfs } from '../dev/rustfs.ts'
+import { copyPathOf } from '../src/panel/format.ts'
 import type { Active, Connection } from '../src/worker/connection.ts'
 import { createCommands } from '../src/worker/agent/commands.ts'
 import type { Log } from '../src/worker/log.ts'
@@ -72,6 +73,32 @@ test('文件和文件夹一起上传，再下载到指定位置，逐字节一�
   assert.deepEqual(fs.readdirSync(path.join(w.dir, '下载')), ['单个.txt'], '不写 --to 就存到「下载」')
   const all = await w.run('status')
   assert.equal(all.text.split('\n').length, 3)
+})
+
+test('从面板复制的路径原样能用：开头的桶名和起始文件夹对得上；和里面的文件夹分不清时不猜', { skip, timeout: 60_000 }, async () => {
+  const w = await setup({ start: '复制/组/' })
+  await putAll(store, 'demo', [['复制/组/收/一.txt', '1'], ['复制/组/顶.txt', '2'], ['复制/别处/x.txt', '3']])
+  const names = async (...a: string[]) => { const r = await w.run('ls', ...a); assert.equal(r.is, 'done', r.text); return r.text.split('\n').map((l) => l.split('\t')[0]) }
+  for (const p of ['demo/复制/组', 'demo/复制/组/', '/demo/复制/组', '.']) assert.deepEqual(await names(p), ['收/', '顶.txt'], p)
+  assert.deepEqual(await names('demo/复制/组/收'), ['一.txt'])
+  const got = await w.run('download', '--to', w.dir, copyPathOf({ bucket: 'demo', startFolder: '复制/组' }, '收/', '一.txt'))
+  assert.equal(got.is, 'done', got.text)
+  assert.equal(fs.readFileSync(path.join(w.dir, '一.txt'), 'utf8'), '1')
+  assert.match((await w.run('download', '--to', w.dir, 'demo/复制/组')).text, /不能一次下载整个/)
+  const up = await w.run('upload', '--to', 'demo/复制/组/收', w.file('新.txt'))
+  assert.equal(up.is, 'done', up.text)
+  assert.equal(String(await stored('复制/组/收/新.txt')), '新.txt')
+  assert.equal(await stored('复制/组/demo/复制/组/收/新.txt'), null, '不能在里面又建一个和桶同名的文件夹')
+  assert.match((await w.run('download', '--to', w.dir, 'demo/复制/别处/x.txt')).text, /没有这个文件/, '起始文件夹外面的够不着')
+
+  await putAll(store, 'demo', [['复制/组/demo/复制/组/真.txt', '4']])
+  for (const a of [['ls', 'demo/复制/组'], ['download', '--to', w.dir, 'demo/复制/组/顶.txt'], ['upload', '--to', 'demo/复制/组', w.file('再.txt')]]) {
+    const r = await w.run(...a)
+    assert.equal(r.is, 'failed')
+    assert.match(r.text, /分不清/)
+  }
+  assert.deepEqual(await names('./demo/复制/组'), ['真.txt'])
+  assert.deepEqual(await names('./收'), ['一.txt', '新.txt'])
 })
 
 test('上传时已有同名的：整个不开始，列出是哪些；文件和文件夹互相也算', { skip, timeout: 60_000 }, async () => {

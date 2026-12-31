@@ -6,7 +6,8 @@ import type { OrcaWorkerApi } from 'orca/worker'
 import type { ConnState, ListAnswer, ListPage, ManageAnswer, TransferState, UiState } from './protocol.ts'
 import { createCommands } from './worker/agent/commands.ts'
 import { serveAgent } from './worker/agent/server.ts'
-import { hangSkill, SKILL } from './worker/agent/skill-link.ts'
+import { SKILL } from './worker/agent/skill-link.ts'
+import { createSkill } from './worker/agent/skill.ts'
 import { createConfig } from './worker/config.ts'
 import { createConnection, toFail } from './worker/connection.ts'
 import { createLog, describeError, errorCode } from './worker/log.ts'
@@ -187,7 +188,7 @@ export default function activate(orca: OrcaWorkerApi): void {
       }
     })
 
-  handle('conn.get', () => ({ version, state: connection.state(), ui, transfers: transfers(), manage: manager.state() }))
+  handle('conn.get', () => ({ version, state: connection.state(), ui, transfers: transfers(), manage: manager.state(), skill: skill.state() }))
   handle('conn.save', (input) => connection.save(input))
   handle('conn.retry', () => {
     proxyCache = null
@@ -327,10 +328,12 @@ export default function activate(orca: OrcaWorkerApi): void {
   const stopAgent = serveAgent({ dir: path.join(dataDir, 'agent'), log, run: createCommands({ connection, engine, log, platform: process.platform, busy: manager.busy, downloads }) })
   // 数据换了地方（测试、预览）时，技能也挂到那里面，不碰这台电脑真的技能文件夹。
   const skillHome = process.env.SHARED_SPACE_ORCA_HOME || os.homedir()
-  const unhangSkill = hangSkill({
-    source: path.resolve(import.meta.dirname, '../skills', SKILL),
-    roots: [path.join(skillHome, '.agents', 'skills'), path.join(skillHome, '.claude', 'skills')],
-    record: path.join(dataDir, 'agent', 'skill.json'), log
+  const skill = createSkill({ source: path.resolve(import.meta.dirname, '../skills', SKILL), home: skillHome, dir: dataDir, log })
+  skill.start() // 没有明确装过，什么都不放
+  handle('skill.set', ({ install }) => {
+    const now = skill.set(install === true)
+    orca.panels.post('skill.changed', now)
+    return now
   })
 
   // 用来证明没有面板请求时后台仍在运行。
@@ -340,7 +343,7 @@ export default function activate(orca: OrcaWorkerApi): void {
   }, ALIVE_EVERY)
 
   stop = async () => {
-    unhangSkill() // 放最前面：Orca 最多等 2 秒，后面的出错也不能耽误它
+    skill.stop() // 放最前面：Orca 最多等 2 秒，后面的出错也不能耽误它
     const answered = stopAgent() // 等着的命令马上得到答复；下面照样先停，不等它
     clearInterval(alive)
     clearTimeout(showing)

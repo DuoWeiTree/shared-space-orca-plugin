@@ -1,6 +1,6 @@
 // 连接部分的画面：填写页、顶部条、提示条、修改设置的抽屉、连不上的整页说明。
-import type { ConnState, SavedConn, Version } from '../protocol.ts'
-import { failText } from './copy.ts'
+import type { ConnState, SavedConn, SkillState, Version } from '../protocol.ts'
+import { failText, skillFailText } from './copy.ts'
 import { esc } from './format.ts'
 import { ICONS } from './icons.ts'
 
@@ -46,7 +46,31 @@ const advanced = (f: FormView) => `
       ${field('startFolder', '起始文件夹', '可选', f, { hint: '密钥只能看某个文件夹时填' })}
     </div>` : ''}`
 
-export function setupHtml(f: FormView, state: ConnState): string {
+/** 装上了，而且至少有一处真的放进去了。 */
+const skillOn = (s: SkillState) => s.install === true && s.places.some((p) => !p.fail)
+
+/** 移除时有东西没删掉。这时按钮还得是「移除」，写成「安装」会把技能又装回去。 */
+export const skillStuck = (s: SkillState) => s.install !== true && s.places.some((p) => p.fail?.kind === 'remove' || p.fail?.kind === 'not-empty')
+
+/** AI 技能的开关。点了马上生效，和「保存并生效」无关。 */
+export function skillHtml(s: SkillState, busy: boolean): string {
+  const on = skillOn(s)
+  const stuck = skillStuck(s)
+  const wrong = s.places.some((p) => p.fail)
+  return `
+    <section class="skill-box" aria-label="AI 技能">
+      <div class="skill-head">
+        <span class="skill-title">AI 技能</span>
+        ${on ? `<span class="skill-on">${ICONS.check}<span>已安装</span></span>` : ''}
+        <button type="button" class="btn ${on ? 'btn-ghost' : 'btn-secondary'} btn-xs" data-act="${on || stuck ? 'skill-remove' : 'skill-install'}" ${busy ? 'disabled' : ''}>${busy ? '<span class="spinner" style="width:11px;height:11px"></span>' : ''}${on || stuck ? '移除' : '安装'}</button>
+      </div>
+      <p class="skill-note">让电脑上的 Claude、Codex 等 AI 能看目录、下载、上传新文件。${on ? '已放在：' : stuck ? '还没移除干净：' : '安装会放进：'}</p>
+      <ul class="skill-places">${s.places.map((p) => `<li><span class="mono">${esc(p.path)}</span>${p.fail ? `<span class="skill-fail">${esc(skillFailText(p.fail))}</span>` : ''}</li>`).join('')}</ul>
+      ${s.saveFailed ? `<p class="skill-fail" role="alert">选择没记下来，这个文件写不进去：<span class="mono">${esc(s.file)}</span></p>` : wrong ? `<p class="skill-note" role="alert">${on ? '处理好以后，移除再装一次。' : '处理好以后，再点一次。'}</p>` : ''}
+    </section>`
+}
+
+export function setupHtml(f: FormView, state: ConnState, skill: string): string {
   const missing = state.fail?.kind === 'no-secret'
   return `
     <div class="setup-card">
@@ -72,6 +96,7 @@ export function setupHtml(f: FormView, state: ConnState): string {
           </button>
         </div>
       </form>
+      ${skill}
     </div>`
 }
 
@@ -108,7 +133,7 @@ export function connBarHtml(state: ConnState, drawerOpen: boolean, version: Vers
     </header>`
 }
 
-export function noticesHtml(state: ConnState, keyNoticeSeen: boolean, retrying: boolean, denied: string | null): string {
+export function noticesHtml(state: ConnState, keyNoticeSeen: boolean, retrying: boolean, denied: string | null, skillHint: boolean): string {
   let html = ''
   const lost = `${state.fail?.kind === 'server' ? '存储服务没有响应' : '网络已断开'}，正在自动重连（第 ${state.attempt} 次）`
   if (state.phase === 'reconnecting') html += `
@@ -129,10 +154,16 @@ export function noticesHtml(state: ConnState, keyNoticeSeen: boolean, retrying: 
         <span class="notice-strip-text" data-tip="${esc(denied)}">${esc(denied)}</span></span>
       <span class="notice-strip-actions"><button type="button" class="icon-btn icon-btn-sm" data-act="dismiss-denied" aria-label="知道了" data-tip="关闭提示">${ICONS.close}</button></span>
     </div>`
+  // 别的提示都没有时才说这件不急的事。
+  if (html === '' && skillHint) html = `
+    <div class="notice-strip info" role="status">
+      <span class="notice-strip-left"><span class="notice-strip-text" data-tip="装上 AI 技能，就能让 Claude、Codex 等帮忙传文件">可以让 AI 帮忙传文件</span></span>
+      <span class="notice-strip-actions"><button type="button" class="btn btn-secondary btn-xs" data-act="skill-look">去看看</button><button type="button" class="icon-btn icon-btn-sm" data-act="skill-no" aria-label="不用了" data-tip="不再提示">${ICONS.close}</button></span>
+    </div>`
   return html
 }
 
-export function drawerHtml(f: FormView, confirming: boolean, works: boolean, unfinished: number, changing: string): string {
+export function drawerHtml(f: FormView, confirming: boolean, works: boolean, unfinished: number, changing: string, skill: string): string {
   return `
     <form class="conn-drawer" id="connForm" aria-label="修改连接设置" novalidate>
       <div class="conn-drawer-head">
@@ -155,6 +186,7 @@ export function drawerHtml(f: FormView, confirming: boolean, works: boolean, unf
         </div>
       </div>
       ${advanced(f)}
+      ${skill}
       ${confirming ? `
         <div class="inline-confirm-bar">
           <span class="inline-confirm-msg">${unfinished > 0 ? `还有 ${unfinished} 个没传完，断开会取消它们。` : ''}${changing}断开后需重新填写密钥，云端文件不会被删。</span>

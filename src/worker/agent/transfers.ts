@@ -9,7 +9,7 @@ import { describeError, errorCode, type Log } from '../log.ts'
 import { objects } from '../s3/objects.ts'
 import type { Current, Engine } from '../transfer/engine.ts'
 import { tidyName } from '../transfer/plan.ts'
-import { localPath, storePath } from './paths.ts'
+import { insidePath, localPath, storePath } from './paths.ts'
 import type { Answer } from './server.ts'
 
 /** AI 工具的单条命令有时限，等这么久还没传完就先把编号交出去。 */
@@ -106,6 +106,16 @@ export function createTransfers(d: Deps) {
       waiters--
     }
   }
+  /** 面板复制来的路径也收；读存储出错时说清原因。 */
+  const inside = async (cmd: string, raw: string, tidy: string, active: Active) => {
+    try {
+      return await insidePath(raw, tidy, active)
+    } catch (e) {
+      log.error('agent.command_failed', { cmd, path: tidy, code: errorCode(e), error: describeError(e) })
+      connection.report(e, active.rev)
+      return { ok: false as const, why: failText(toFail(e), active.conn.bucket).short }
+    }
+  }
   const start = async (make: () => string, about: Record<string, unknown>, signal: AbortSignal): Promise<Answer> => {
     let id: string
     try {
@@ -122,8 +132,8 @@ export function createTransfers(d: Deps) {
     async upload(args: string[], signal: AbortSignal): Promise<Answer | null> {
       const p = parse(args)
       if (!p || p.to === null || p.rest.length === 0) return null
-      const folder = storePath(p.to)
-      if (folder === null) return no(`共享空间里不能用这个路径：${p.to}`)
+      const tidy = storePath(p.to)
+      if (tidy === null) return no(`共享空间里不能用这个路径：${p.to}`)
       const sources: { path: string; folder: boolean }[] = []
       const problems: string[] = []
       for (const raw of p.rest) {
@@ -146,6 +156,9 @@ export function createTransfers(d: Deps) {
 
       const active = connection.active()
       if (!active) return notReady(connection)
+      const target = await inside('upload', p.to, tidy, active)
+      if (!target.ok) return no(`没有开始：${target.why}`)
+      const folder = target.path
       const current = currentOf(active)
       const to = active.base + (folder && `${folder}/`)
       const keys = names.map((n) => to + n)
@@ -158,9 +171,10 @@ export function createTransfers(d: Deps) {
     async download(args: string[], signal: AbortSignal): Promise<Answer | null> {
       const p = parse(args)
       if (!p || p.rest.length !== 1) return null
-      const from = storePath(p.rest[0]!)
-      if (from === null) return no(`共享空间里不能用这个路径：${p.rest[0]}`)
-      if (from === '') return no('不能一次下载整个共享空间，请指明文件或文件夹')
+      const whole = '不能一次下载整个共享空间，请指明文件或文件夹'
+      const tidy = storePath(p.rest[0]!)
+      if (tidy === null) return no(`共享空间里不能用这个路径：${p.rest[0]}`)
+      if (tidy === '') return no(whole)
       let into: string
       try {
         if (p.to === null) {
@@ -179,6 +193,10 @@ export function createTransfers(d: Deps) {
 
       const active = connection.active()
       if (!active) return notReady(connection)
+      const source = await inside('download', p.rest[0]!, tidy, active)
+      if (!source.ok) return no(`没有开始：${source.why}`)
+      const from = source.path
+      if (from === '') return no(whole)
       const o = objects(active.s3)
       const key = active.base + from
       const wantsFolder = p.rest[0]!.endsWith('/')

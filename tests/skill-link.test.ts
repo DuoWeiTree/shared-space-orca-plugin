@@ -6,7 +6,8 @@ import { test } from 'node:test'
 import { hangSkill, SKILL } from '../src/worker/agent/skill-link.ts'
 
 type Line = { level: string; ev: string; [k: string]: any }
-function setup() {
+/** 平常两个技能文件夹都已经在了；fresh 是什么都没有的电脑。 */
+function setup(fresh = false) {
   const base = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), 'ss-skill-')))
   const lines: Line[] = []
   const add = (level: string) => (ev: string, data = {}) => { lines.push({ level, ev, ...data }) }
@@ -19,8 +20,9 @@ function setup() {
     return dir
   }
   const roots = [path.join(base, 'home/.agents/skills'), path.join(base, 'home/.claude/skills')]
+  if (!fresh) for (const r of roots) fs.mkdirSync(r, { recursive: true })
   const places = roots.map((r) => path.join(r, SKILL))
-  const hang = (source: string, over = {}) => hangSkill({ source, roots, record: path.join(base, 'data/skill.json'), log, ...over })
+  const hang = (source: string, over = {}) => hangSkill({ source, roots, record: path.join(base, 'data/skill.json'), log, ...over }).off
   const seen = () => places.map((p) => { try { return fs.readFileSync(path.join(p, 'SKILL.md'), 'utf8') } catch { return null } })
   const events = () => lines.splice(0).map((l) => l.ev)
   return { base, lines, version, roots, places, hang, seen, events }
@@ -106,7 +108,7 @@ test('新版本先挂上、旧版本后停：旧的不能把新的摘掉', () =>
 })
 
 test('两个技能文件夹其实是同一个', () => {
-  const s = setup()
+  const s = setup(true)
   fs.mkdirSync(s.roots[0]!, { recursive: true })
   fs.mkdirSync(path.dirname(s.roots[1]!), { recursive: true })
   fs.symlinkSync(s.roots[0]!, s.roots[1]!)
@@ -141,7 +143,7 @@ test('复制的那份里有人放了自己的文件：只删自己的，留下�
 })
 
 test('写不进去、插件里没有技能：记下错误码，不抛错', () => {
-  const s = setup()
+  const s = setup(true)
   fs.mkdirSync(path.dirname(s.roots[0]!), { recursive: true })
   fs.writeFileSync(s.roots[0]!, '这里是个文件')
   s.hang(s.version('1'))()

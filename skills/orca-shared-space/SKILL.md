@@ -21,7 +21,9 @@ sh "<技能>/scripts/shared-space.sh" status 编号
 Windows 的 PowerShell 里换成 `powershell -NoProfile -ExecutionPolicy Bypass -File "<技能>\scripts\shared-space.ps1"`，后面一样。
 
 - 文件和文件夹都行。`upload` 可以一次给多个，`download` 一次一个。
-- 共享空间的路径用 `/` 分隔，开头不加 `/`，最外层写 `.`。
+- 用户给的、从面板复制的路径原样用就行，例如 `team-assets/资料/合同/甲方.pdf`。它开头是存储桶名，插件会自己对应到存储里的位置。
+- 自己拼路径时，从面板最外层写起，用 `/` 分隔，开头不加 `/`，最外层写 `.`。
+- 命令说「分不清」时，照它给的两种写法选一个；拿不准就问用户。
 - 本机路径必须完整，不能用 `~` 或相对路径。Windows 上 `C:\…` 和 `/c/…` 都行。
 - `download` 不写 `--to` 就存到系统的「下载」。`status` 不写编号就列出最近的传输。
 - `ls` 每行一项：文件夹以 `/` 结尾；文件是名字、字节数、修改时间（UTC），用制表符隔开。

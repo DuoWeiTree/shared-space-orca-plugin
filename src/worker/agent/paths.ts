@@ -1,5 +1,7 @@
 // 命令里写的路径。本机路径只收完整的；存储里的路径不许有会跑到别处的写法。
 import path from 'node:path'
+import type { Active } from '../connection.ts'
+import { objects } from '../s3/objects.ts'
 import { localName } from '../transfer/local-name.ts'
 
 export type LocalPath = { ok: true; path: string } | { ok: false; why: string }
@@ -30,4 +32,17 @@ export function storePath(raw: string): string | null {
   if (tidy === '') return ''
   if (Buffer.byteLength(tidy) > 1024 || tidy.split('/').some((s) => s === '' || s === '.' || s === '..')) return null
   return tidy
+}
+
+/**
+ * 面板复制出来的路径从存储桶名开始，后面接起始文件夹；命令要的是面板里看到的那一段。认出来就去掉前面的。
+ * 里面刚好也有一个和桶同名的文件夹时分不清，不猜，请 AI 写明；开头写 ./ 就是指里面那个。
+ */
+export async function insidePath(raw: string, tidy: string, a: Active): Promise<LocalPath> {
+  const { bucket } = a.conn
+  const head = `${bucket}/${a.base}`
+  if (/^\.\//.test(raw) || !`${tidy}/`.startsWith(head)) return { ok: true, path: tidy }
+  const rest = `${tidy}/`.slice(head.length).replace(/\/$/, '')
+  if (await objects(a.s3).any(`${a.base}${bucket}/`)) return { ok: false, why: `「${bucket}」是存储桶的名字，里面也有一个同名的文件夹，分不清是哪个。从面板复制的路径，改写成 ./${rest}；要的是里面那个文件夹，改写成 ./${tidy}` }
+  return { ok: true, path: rest }
 }

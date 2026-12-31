@@ -1,5 +1,5 @@
 // 每种失败怎么跟用户说。只说人话，不出现状态码和术语；错误码在日志里。
-import type { Fail, FailKind, ManageFail, ManageFailKind, TransferFail, TransferFailKind } from '../protocol.ts'
+import type { Fail, FailKind, ManageFail, ManageFailKind, SkillFail, TransferFail, TransferFailKind } from '../protocol.ts'
 import { count, formatSize } from './format.ts'
 import type { IconName } from './icons.ts'
 
@@ -80,4 +80,13 @@ export function manageFailText(fail: ManageFail, bucket: string): string {
     unknown: '出了没见过的问题'
   }
   return own[fail.kind] ?? failText(fail as Fail, bucket).short
+}
+
+/** AI 技能的某个位置没装上或没移除，为什么。 */
+export function skillFailText({ kind, code }: SkillFail): string {
+  if (kind === 'taken') return '这里已经有同名的，不是插件放的，没有动它'
+  if (kind === 'not-empty') return '里面有别人放的文件，留着没有删'
+  if (kind === 'source') return '插件里缺了技能文件，请重新安装插件'
+  const why = code === 'EACCES' || code === 'EPERM' ? '没有权限' : code === 'ENOSPC' ? '磁盘满了' : code === 'EROFS' ? '磁盘是只读的' : code === 'EEXIST' || code === 'ENOTDIR' ? '上层有个同名的文件挡着' : `原因代码 ${code || '不明'}`
+  return `${kind === 'write' ? '放不进去' : '删不掉'}：${why}`
 }

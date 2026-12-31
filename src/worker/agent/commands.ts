@@ -2,7 +2,7 @@
 import { failText } from '../../panel/copy.ts'
 import { toFail } from '../connection.ts'
 import { describeError, errorCode } from '../log.ts'
-import { storePath } from './paths.ts'
+import { insidePath, storePath } from './paths.ts'
 import type { Answer } from './server.ts'
 import { createTransfers, notReady, type Deps } from './transfers.ts'
 
@@ -29,8 +29,11 @@ export function createCommands(d: Deps): (args: string[], signal: AbortSignal) =
     if (at === null) return { is: 'failed', text: `共享空间里不能用这个路径：${args[0]}` }
     const active = connection.active()
     if (!active) return notReady(connection)
-    const folder = at && `${at}/`
+    let folder = at && `${at}/`
     try {
+      const inside = await insidePath(args[0] ?? '', at, active)
+      if (!inside.ok) return { is: 'failed', text: inside.why }
+      folder = inside.path && `${inside.path}/`
       const lines: string[] = []
       let token: string | null = null
       let entries = 0

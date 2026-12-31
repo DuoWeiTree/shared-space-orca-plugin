@@ -40,6 +40,18 @@ export type Phase = 'setup' | 'connecting' | 'connected' | 'reconnecting' | 'fai
 /** 装着的插件版本，如 1.2.3；null 是后台没读到。 */
 export type Version = string | null
 
+/** taken：已有同名的，不是插件放的；not-empty：里面有别人放的东西；source：插件里缺文件；write、remove：写不进、删不掉。 */
+export type SkillFail = { kind: 'taken' | 'not-empty' | 'source' | 'write' | 'remove'; code?: string }
+export type SkillState = {
+  /** 用户的选择；null 是还没选过，算没装。 */
+  install: boolean | null
+  /** 选择记在这个文件里。 */
+  file: string
+  saveFailed: boolean
+  /** 会放进去或已经放进去的完整路径。 */
+  places: { path: string; fail: SkillFail | null }[]
+}
+
 export type ConnState = {
   /** 每换一次连接加一；面板靠它丢掉旧连接晚到的回答。 */
   rev: number
@@ -205,7 +217,9 @@ export type ManageAnswer = { ok: true } | { ok: false; fail: ManageFail }
 
 declare module 'orca' {
   interface PluginRequests {
-    'conn.get': { output: { version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null } }
+    'conn.get': { output: { version: Version; state: ConnState; ui: UiState; transfers: TransferState; manage: ManageView | null; skill: SkillState } }
+    /** 装上或移除 AI 技能，马上生效。 */
+    'skill.set': { input: { install: boolean }; output: SkillState }
     'conn.save': { input: ConnInput; output: SaveAnswer }
     'conn.retry': { output: ConnState }
     'conn.disconnect': { output: { state: ConnState; secretLeft: boolean } }
@@ -235,6 +249,7 @@ declare module 'orca' {
     /** 带着版本：后台换了新版重新启动时，开着的面板也跟着变。 */
     'conn.changed': ConnState & { version: Version }
     'transfer.changed': TransferState
+    'skill.changed': SkillState
     'manage.changed': ManageView | null
     'manage.note': ManageNote
     /** 选择窗口打不开之类，说一句就行的事。cant-write：插件的数据文件夹写不了；no-path：点了确定但没有本机路径；not-started：选好了但没能开始传。 */
