@@ -12,7 +12,7 @@
 
 ## 安装
 
-从插件目录装：上架以后，在 Orca 的插件页（Plugins）里搜「共享空间」或 Shared Space，点安装。
+在 Orca 里装：打开插件页（Plugins），搜「共享空间」或 Shared Space，点安装。
 
 用命令装：
 

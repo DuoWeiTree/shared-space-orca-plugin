@@ -12,7 +12,7 @@ Your team's files in Orca's sidebar: drag to upload, click to download, ready fo
 
 ## Install
 
-From the plugin directory: once the plugin is listed, open Plugins in Orca, search for Shared Space or 共享空间, and install it.
+In Orca: open Plugins, search for Shared Space or 共享空间, and install it.
 
 From the command line:
 
